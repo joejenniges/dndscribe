@@ -110,6 +110,7 @@ func (h *Handler) runCommand(ctx context.Context, c wsCommand) error {
 		TrackIDs   []int64  `json:"trackIds"`
 		SceneID    *int64   `json:"sceneId"`
 		PadID      *int64   `json:"padId"`
+		Exact      bool     `json:"exact"` // sfx.trigger: play this pad's own sound, not a pick from its group
 		Folder     *string  `json:"folder"`
 		PositionMs *int64   `json:"positionMs"`
 		Value      *float64 `json:"value"`
@@ -272,7 +273,7 @@ func (h *Handler) runCommand(ctx context.Context, c wsCommand) error {
 		if err := need(a.PadID != nil, "padId"); err != nil {
 			return err
 		}
-		return h.sb.Trigger(ctx, *a.PadID, c.ID)
+		return h.sb.Trigger(ctx, *a.PadID, c.ID, a.Exact)
 	case "sfx.stop":
 		var pad int64
 		if a.PadID != nil {

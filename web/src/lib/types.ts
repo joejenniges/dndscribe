@@ -141,6 +141,16 @@ export interface SfxPad {
   /** 0..1 */
   gain: number;
   position: number;
+  /** Set on a variation: the pad (group leader) whose tile plays it. */
+  variantOf: number | null;
+  /** On a leader: how a tap picks one of the group's sounds. */
+  variantMode: 'random' | 'cycle';
+}
+
+export interface SfxGroupPlan {
+  groups: { name: string; count: number }[];
+  tilesBefore: number;
+  tilesAfter: number;
 }
 
 export interface DjSfxPlaying {

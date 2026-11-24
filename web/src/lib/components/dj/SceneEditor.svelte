@@ -263,13 +263,13 @@
   .preview.hasimg { color: #fff; }
   .preview.hasimg::before { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, rgba(0, 0, 0, 0.8), rgba(0, 0, 0, 0.05) 65%); }
   .preview span { position: relative; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  input[type='range'] { accent-color: var(--accent); height: 28px; }
+  input[type='range'] { accent-color: var(--primary); height: 28px; }
   .spacer { flex: 1; }
   .folders { list-style: none; margin: 0; padding: 4px 0; max-height: 260px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: var(--radius); }
   .folders li { padding-left: calc(10px + var(--depth) * 20px); }
   .folders label { display: flex; align-items: center; gap: 10px; min-height: 40px; padding-right: 12px; cursor: pointer; }
   .folders label.covered { color: var(--text-3); cursor: default; }
-  .folders input { width: 18px; height: 18px; accent-color: var(--accent); }
+  .folders input { width: 18px; height: 18px; accent-color: var(--primary); }
   .fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .warn { color: var(--warning); }
   .linkish { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; font: inherit; }

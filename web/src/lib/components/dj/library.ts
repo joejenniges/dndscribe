@@ -38,6 +38,20 @@ export function folderStats(folders: string[], tracks: DjTrack[]): Map<string, F
   return out;
 }
 
+/**
+ * The artist tag on more than half of these tracks, or ''. Rows leave it
+ * out: when nearly everything carries the same tag (an uploader's name set
+ * by their tagging tool) it repeats on every row and tells you nothing.
+ * Tracks with a different artist still show theirs.
+ */
+export function commonArtist(list: { artist: string }[]): string {
+  if (list.length < 4) return '';
+  const n = new Map<string, number>();
+  for (const t of list) if (t.artist) n.set(t.artist, (n.get(t.artist) ?? 0) + 1);
+  for (const [a, c] of n) if (c > list.length / 2) return a;
+  return '';
+}
+
 /** Tracks under any of folders, each once (folders may overlap). */
 export function tracksIn(folders: string[], tracks: DjTrack[]): DjTrack[] {
   return tracks.filter((t) => folders.some((f) => inFolder(t.path, f)));

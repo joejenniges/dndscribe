@@ -220,7 +220,7 @@
     padding: 4px 8px; border-radius: 99px; color: var(--text-2); background: var(--surface-raised); border: 1px solid var(--border-color);
   }
   .status.muted { color: var(--text-3); }
-  .status.air { color: #fff; background: var(--accent); border-color: var(--accent); box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 55%, transparent); }
+  .status.air { color: #111; background: var(--deck-color); border-color: var(--deck-color); box-shadow: 0 0 12px color-mix(in srgb, var(--deck-color) 55%, transparent); }
   .status.warn { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 45%, transparent); }
   .status.err { color: var(--danger); text-transform: none; letter-spacing: 0; font-weight: 600; }
 

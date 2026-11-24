@@ -55,10 +55,13 @@ const typing = (el: Element | null) =>
     (el instanceof HTMLInputElement && !['range', 'checkbox', 'radio', 'button'].includes(el.type)) ||
     (el as HTMLElement).isContentEditable);
 
+// data-owns-arrows: a control that uses Up / Down itself (the queue's
+// reorder grip), so they don't also nudge the master volume.
 const ownsArrows = (el: Element | null) =>
   !!el &&
   ((el instanceof HTMLInputElement && el.type === 'range') ||
-    ['slider', 'separator'].includes(el.getAttribute('role') ?? ''));
+    ['slider', 'separator'].includes(el.getAttribute('role') ?? '') ||
+    el.hasAttribute('data-owns-arrows'));
 
 function run(cmd: string, args: Record<string, unknown> = {}) {
   djCmd(cmd, args).catch((e) => addToast((e as Error).message, 'error'));

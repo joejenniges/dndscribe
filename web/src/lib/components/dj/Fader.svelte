@@ -25,7 +25,7 @@
     vertical = false,
     disabled = false,
     format = (v: number) => `${Math.round(v * 100)}%`,
-    color = 'var(--accent)',
+    color = 'var(--primary)',
     showValue = true,
     big = false,
     crossfader = false,

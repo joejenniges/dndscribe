@@ -86,7 +86,7 @@
     <span class="lbl" aria-hidden="true">Master</span>
     <div class="master-ctl">
       <Fader value={st?.volume ?? 0.5} cmd="mix.master" args={(v) => ({ value: v })} label="Master volume"
-        disabled={!live} format={pct} color="var(--accent)" />
+        disabled={!live} format={pct} />
       <Meter source="master" vertical={false} label="Master level" />
     </div>
   </div>

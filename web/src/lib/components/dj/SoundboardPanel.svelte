@@ -7,15 +7,21 @@
   // Edit layout mode: drag pads to reorder them or onto a tab to move them
   // there. Every pad also gets arrow buttons, because HTML5 drag and drop
   // doesn't work on touch screens or from the keyboard.
+  //
+  // Variation groups: a pad with variantOf set is a take of another pad and
+  // has no tile; the leader's tile plays one of the group per tap (the
+  // server picks). "Group variations" in edit mode groups pads whose names
+  // differ only by a number, after showing what it would do.
   import { dj } from '$lib/api';
   import { djCmd } from '$lib/dj/control';
   import { addToast } from '$lib/stores/toast';
   import { djLibraryVersion } from '$lib/stores/dj';
-  import type { DjState, SfxPad, SfxTab } from '$lib/types';
+  import type { DjState, SfxGroupPlan, SfxPad, SfxTab } from '$lib/types';
   import PadEditor from './PadEditor.svelte';
+  import Modal from '$lib/components/ui/Modal.svelte';
   import ConflictPrompt from './ConflictPrompt.svelte';
   import Fader from './Fader.svelte';
-  import { SCENE_COLORS, fmtMs } from './format';
+  import { fmtMs } from './format';
   import { isAudioName, AUDIO_EXTS, fromFileList, type PickedFile } from './library';
   import { fuzzyFilter } from '$lib/dj/fuzzy';
 
@@ -76,8 +82,22 @@
 
   const connected = $derived(!!st?.connected);
   const activeTab = $derived(tabs.find((t) => t.id === activeTabId) ?? null);
+  // Tiles: pads that aren't a variation of another pad.
+  const tiles = $derived(pads.filter((p) => p.variantOf == null));
+  const variantsOf = $derived.by(() => {
+    const m = new Map<number, SfxPad[]>();
+    for (const p of pads) {
+      if (p.variantOf == null) continue;
+      const list = m.get(p.variantOf) ?? [];
+      list.push(p);
+      m.set(p.variantOf, list);
+    }
+    for (const list of m.values()) list.sort((a, b) => a.position - b.position || a.id - b.id);
+    return m;
+  });
+  const takeCount = (p: SfxPad) => 1 + (variantsOf.get(p.id)?.length ?? 0);
   const tabPads = $derived(
-    pads.filter((p) => p.tabId === activeTabId).sort((a, b) => a.position - b.position || a.id - b.id),
+    tiles.filter((p) => p.tabId === activeTabId).sort((a, b) => a.position - b.position || a.id - b.id),
   );
   // Search covers every tab, best match first. While searching, the grid
   // (and the 1-0 hotkeys) show the results instead of the open tab, and
@@ -87,7 +107,7 @@
   const searching = $derived(query.trim() !== '');
   const tabTitle = (id: number) => tabs.find((t) => t.id === id)?.title ?? '';
   const results = $derived(
-    searching ? fuzzyFilter(pads, query, (p) => [{ text: p.label }, { text: tabTitle(p.tabId), weight: 0.6 }]) : [],
+    searching ? fuzzyFilter(tiles, query, (p) => [{ text: p.label }, { text: tabTitle(p.tabId), weight: 0.6 }]) : [],
   );
   const shown = $derived(searching ? results : tabPads);
   export function focusSearch() {
@@ -105,7 +125,7 @@
       tap(results[0]);
     }
   }
-  const padCount = (tabId: number) => pads.filter((p) => p.tabId === tabId).length;
+  const padCount = (tabId: number) => tiles.filter((p) => p.tabId === tabId).length;
   const playing = $derived(new Map((st?.sfx ?? []).map((s) => [s.padId, s])));
 
   // Progress bars: interpolate between server pushes while anything plays.
@@ -126,7 +146,12 @@
     return s ? Math.min(s.durationMs, s.positionMs + (st?.receivedAt ? now - st.receivedAt : 0)) : 0;
   }
 
-  const padColor = (p: SfxPad) => p.color || SCENE_COLORS[p.id % SCENE_COLORS.length];
+  // One neutral colour unless the user picked one. WHY: the old default
+  // cycled the scene palette by pad id, so colours carried no meaning and
+  // competed with the deck and state colours.
+  const padColor = (p: SfxPad) => p.color || 'var(--pad-neutral)';
+  // Durations only where they help: under 3 s the progress bar says enough.
+  const LONG_MS = 3000;
 
   // ---- Playback ----
   // Each tap is a new command with a new id, so the server restarts the pad;
@@ -217,6 +242,34 @@
     }
   }
 
+  // ---- Variation groups ----
+  let groupPlan = $state<SfxGroupPlan | null>(null);
+  let groupOpen = $state(false);
+  let grouping = $state(false);
+  async function previewGroups() {
+    if (!activeTab) return;
+    try {
+      groupPlan = await dj.sfx.tabs.autogroup(activeTab.id, false);
+      groupOpen = true;
+    } catch (e) {
+      addToast(`Couldn't check for variations: ${(e as Error).message}`, 'error');
+    }
+  }
+  async function applyGroups() {
+    if (!activeTab) return;
+    grouping = true;
+    try {
+      const r = await dj.sfx.tabs.autogroup(activeTab.id, true);
+      addToast(`${r.tilesBefore} pads are now ${r.tilesAfter}`, 'success');
+      groupOpen = false;
+      await load();
+    } catch (e) {
+      addToast(`Couldn't group: ${(e as Error).message}`, 'error');
+    } finally {
+      grouping = false;
+    }
+  }
+
   async function deleteTab() {
     if (!activeTab) return;
     if (!confirmTabDelete && padCount(activeTab.id) > 0) {
@@ -280,7 +333,7 @@
     if (dragId === null) return;
     e.preventDefault();
     if (tabId !== activeTabId) {
-      const ids = pads.filter((p) => p.tabId === tabId).sort((a, b) => a.position - b.position).map((p) => p.id);
+      const ids = tiles.filter((p) => p.tabId === tabId).sort((a, b) => a.position - b.position).map((p) => p.id);
       arrange(tabId, [...ids, dragId]);
     }
     endDrag();
@@ -488,6 +541,8 @@
       <input class="input" bind:value={tabTitleEdit} onchange={renameTab} aria-label="Tab name" />
       <button class="icon-btn" onclick={() => moveTab(-1)} disabled={tabs[0]?.id === activeTabId} aria-label="Move tab left">&#9664;</button>
       <button class="icon-btn" onclick={() => moveTab(1)} disabled={tabs[tabs.length - 1]?.id === activeTabId} aria-label="Move tab right">&#9654;</button>
+      <button class="btn btn-sm" onclick={previewGroups}
+        title="Make one pad per sound from pads whose names differ only by a number (hiccup 01, hiccup 02...)">Group variations</button>
       <button class="btn btn-sm" class:btn-danger={confirmTabDelete} onclick={deleteTab}>
         {confirmTabDelete ? `Delete tab and its ${padCount(activeTab.id)} sounds?` : 'Delete tab'}
       </button>
@@ -529,13 +584,23 @@
               onclick={() => tap(p)}
               oncontextmenu={(e) => { e.preventDefault(); openEditor(p); }}
               disabled={!editMode && (!connected || !live)}
-              aria-label={editMode ? `Edit ${p.label}` : `${play ? 'Restart' : 'Play'} ${p.label}`}
+              aria-label={editMode ? `Edit ${p.label}` : `${play ? 'Restart' : 'Play'} ${p.label}${takeCount(p) > 1 ? `, one of ${takeCount(p)} variations` : ''}`}
               title={editMode ? 'Edit' : !connected ? 'The bot is not in a voice channel' : 'Right-click to customise'}
             >
               <span class="pad-label">{p.label}</span>
               <span class="pad-meta">
                 {#if searching && p.tabId !== activeTabId}<span class="pad-tab">{tabTitle(p.tabId)} · </span>{/if}
-                {#if play}{fmtMs(elapsedMs(p.id))} / {fmtMs(p.durationMs)}{:else}{fmtMs(p.durationMs)}{/if}
+                {#if takeCount(p) > 1}
+                  <span class="takes" title="{takeCount(p)} variations, {p.variantMode === 'cycle' ? 'played in turn' : 'one picked at random'} per tap">
+                    {#if p.variantMode === 'cycle'}
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3" /></svg>
+                    {:else}
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5" /></svg>
+                    {/if}{takeCount(p)}
+                  </span>
+                {/if}
+                {#if play && play.durationMs >= LONG_MS}{fmtMs(elapsedMs(p.id))} / {fmtMs(play.durationMs)}
+                {:else if !play && takeCount(p) === 1 && p.durationMs >= LONG_MS}{fmtMs(p.durationMs)}{/if}
               </span>
               {#if play}
                 {#key play.instance}<span class="bar" style:width="{progress(p.id) * 100}%"></span>{/key}
@@ -563,17 +628,40 @@
         {/if}
       </div>
       {#if editMode}
-        <p class="tiny subtle hint">Editing: taps open a pad's settings and don't play. Drag pads to reorder, or onto a tab to move them.</p>
+        <p class="tiny subtle hint">Editing: taps open a pad's settings and don't play. Drag pads to reorder, or onto a tab to move them. Group variations turns numbered takes into one pad.</p>
       {/if}
     {/if}
   </div>
 </section>
 
-<PadEditor bind:open={editorOpen} pad={editingPad} {tabs} onchanged={load} />
+<PadEditor bind:open={editorOpen} pad={editingPad} {tabs} onchanged={load}
+  variants={editingPad ? (variantsOf.get(editingPad.id) ?? []) : []}
+  others={editingPad ? tiles.filter((t) => t.tabId === editingPad!.tabId && t.id !== editingPad!.id) : []} />
+
+<Modal bind:open={groupOpen} title="Group variations" width="460px">
+  {#if groupPlan}
+    {#if groupPlan.groups.length === 0}
+      <p>No pads in {activeTab?.title ?? 'this tab'} differ only by a number, so there's nothing to group.</p>
+    {:else}
+      <p>{groupPlan.tilesBefore} pads become {groupPlan.tilesAfter}. Each group plays one of its sounds per tap, picked at random (changeable per pad).</p>
+      <ul class="plan">
+        {#each groupPlan.groups as g (g.name)}<li><strong>{g.name}</strong> <span class="subtle">{g.count} sounds</span></li>{/each}
+      </ul>
+      <p class="tiny subtle">Each group takes the shared name. Ungroup from a pad's settings to split one again.</p>
+    {/if}
+  {/if}
+  {#snippet footer()}
+    <span class="spacer"></span>
+    <button class="btn" onclick={() => (groupOpen = false)}>Cancel</button>
+    {#if groupPlan?.groups.length}
+      <button class="btn-primary" onclick={applyGroups} disabled={grouping}>{grouping ? 'Grouping…' : 'Group'}</button>
+    {/if}
+  {/snippet}
+</Modal>
 <ConflictPrompt bind:this={prompt} />
 
 <style>
-  .sb { display: flex; flex-direction: column; gap: 10px; min-height: 0; height: 100%; }
+  .sb { --pad-neutral: #6b7484; display: flex; flex-direction: column; gap: 10px; min-height: 0; height: 100%; }
   header { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
   .tools { display: flex; gap: 6px; flex-wrap: wrap; }
   .gain { display: flex; align-items: center; gap: 8px; flex: 1 1 160px; min-width: 140px; max-width: 320px; }
@@ -584,10 +672,10 @@
     min-height: 40px; padding: 0 14px; border-radius: var(--radius); font-weight: 600; font-size: 13px; white-space: nowrap;
     background: var(--surface-raised); border: 1px solid var(--border-strong); color: var(--text-2);
   }
-  .tab.active { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+  .tab.active { color: var(--text); border-color: var(--primary-line); background: var(--primary-soft); }
   .tab.droptarget { outline: 2px dashed var(--accent); outline-offset: 2px; }
   .tab .count { color: var(--text-3); font-weight: 500; margin-left: 4px; }
-  .tab.add { background: none; border-style: dashed; color: var(--accent-text, var(--accent)); }
+  .tab.add { background: none; border-style: dashed; color: var(--text-2); }
   .addtab { display: flex; gap: 6px; align-items: center; }
   .addtab .input { width: 140px; }
   .tab-edit { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -635,7 +723,7 @@
     background: none; border: 1px dashed var(--border-strong); color: var(--text-2);
     align-items: center; justify-content: center; text-align: center;
   }
-  .add-pad .plus { font-size: 22px; color: var(--accent); }
+  .add-pad .plus { font-size: 22px; color: var(--text-2); }
   .hint { margin: 10px 0 0; }
   .nav { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; flex-shrink: 0; }
   .search { flex: 1 1 180px; max-width: 320px; min-width: 0; }
@@ -646,6 +734,11 @@
   .tabstrip.dim { opacity: 0.55; }
   .results { margin: 0 0 8px; }
   .pad-tab { font-weight: 700; }
+  .takes { display: inline-flex; align-items: center; gap: 3px; margin-right: 6px; font-weight: 700; }
+  .takes svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .plan { list-style: none; margin: 8px 0; padding: 0; max-height: 260px; overflow-y: auto; columns: 2; column-gap: 16px; }
+  .plan li { padding: 3px 0; break-inside: avoid; }
+  .spacer { flex: 1; }
   .empty { padding: 24px 10px; text-align: center; }
   .empty p { margin: 4px 0; }
 </style>

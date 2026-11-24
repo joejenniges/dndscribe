@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/joe/dndscribe-go/internal/db"
@@ -37,6 +38,9 @@ type Soundboard struct {
 	ffmpeg string
 	cache  *SfxCache
 	engine *Engine
+
+	pickMu   sync.Mutex
+	lastPick map[int64]int64 // group leader id -> pad id last played (variants.go)
 }
 
 const (
@@ -98,6 +102,7 @@ func (s *Soundboard) AddSound(ctx context.Context, tabID int64, name string, bod
 		s.dropSound(snd.key)
 		return nil, err
 	}
+	s.joinExistingGroup(ctx, pad)
 	return pad, nil
 }
 
@@ -187,8 +192,21 @@ func (s *Soundboard) dropSound(key string) {
 	}
 }
 
-// DeletePad stops the pad, removes it and its files.
-func (s *Soundboard) DeletePad(ctx context.Context, id int64) error {
+// DeletePad stops the pad, removes it and its files. With group, a
+// leader's variants go too (deleting the whole tile); otherwise deleting a
+// leader promotes its next variant (db.DeleteSfxPad).
+func (s *Soundboard) DeletePad(ctx context.Context, id int64, group bool) error {
+	if group {
+		vs, err := db.ListSfxGroup(ctx, id)
+		if err != nil {
+			return err
+		}
+		for _, v := range vs {
+			if p, err := db.DeleteSfxPad(ctx, v.ID); err == nil && p != nil {
+				s.removeFiles(*p)
+			}
+		}
+	}
 	p, err := db.DeleteSfxPad(ctx, id)
 	if err != nil || p == nil {
 		return err
@@ -224,7 +242,7 @@ func (s *Soundboard) removeFiles(p db.SfxPad) {
 }
 
 // Trigger plays a pad, restarting it if it's already playing.
-func (s *Soundboard) Trigger(ctx context.Context, id int64, requestID string) error {
+func (s *Soundboard) Trigger(ctx context.Context, id int64, requestID string, exact bool) error {
 	p, err := db.GetSfxPad(ctx, id)
 	if err != nil {
 		return err
@@ -235,10 +253,24 @@ func (s *Soundboard) Trigger(ctx context.Context, id int64, requestID string) er
 	if !s.engine.isConnected() {
 		return ErrNotConnected
 	}
-	pcm, err := s.cache.Load(ctx, s.soundPath(p.FileKey))
+	// A group's tile plays one of its sounds, at the tile's volume, under
+	// the tile's id: re-tapping cuts the take that's playing (one instance
+	// per tile, as for any pad) and the tile shows as playing. Triggering a
+	// variant's own id plays exactly that take (preview in the editor).
+	snd := *p
+	if p.VariantOf == nil && !exact {
+		vs, err := db.ListSfxGroup(ctx, p.ID)
+		if err != nil {
+			return err
+		}
+		if len(vs) > 0 {
+			snd = s.pickVariant(*p, append([]db.SfxPad{*p}, vs...))
+		}
+	}
+	pcm, err := s.cache.Load(ctx, s.soundPath(snd.FileKey))
 	if err != nil {
-		log.Printf("Soundboard: pad %d: %v", p.ID, err)
-		return fmt.Errorf("can't play %q: its sound file is missing or unreadable", p.Label)
+		log.Printf("Soundboard: pad %d: %v", snd.ID, err)
+		return fmt.Errorf("can't play %q: its sound file is missing or unreadable", snd.Label)
 	}
 	return s.engine.TriggerPad(p.ID, p.Label, pcm, p.Gain, requestID)
 }

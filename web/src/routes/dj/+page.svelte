@@ -557,7 +557,7 @@
   .title h1 { font-size: 22px; font-weight: 800; margin: 0; letter-spacing: -0.3px; }
   .modes { display: flex; padding: 3px; gap: 3px; background: var(--surface-sunken); border: 1px solid var(--border-color); border-radius: var(--radius); }
   .modes button { min-height: 38px; padding: 0 14px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font-weight: 600; font-size: 13px; }
-  .modes button.on { background: var(--accent-strong); color: #fff; }
+  .modes button.on { background: var(--primary); color: var(--on-primary); }
   .err { color: var(--warning); max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .head-right { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .offline { padding: 8px 16px; background: var(--warning-soft); color: var(--warning); font-size: 13px; }

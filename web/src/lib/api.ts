@@ -2,7 +2,7 @@ import type { ConnectUrl,
   Campaign, Session, TranscriptionLine, VoiceChannel, VoiceMember,
   BotStatus, IgnoredUser, NicknamePreset, NicknameCategory,
   SessionPreview, SearchResult,
-  DjTrack, DjScene, DjState, DjSettings, DjWaveform, SfxTab, SfxPad, DjTrackCues, DjAnalysis, DjGridEdit,
+  DjTrack, DjScene, DjState, DjSettings, DjWaveform, SfxTab, SfxPad, SfxGroupPlan, DjTrackCues, DjAnalysis, DjGridEdit,
 } from './types';
 
 const BASE = '';
@@ -338,11 +338,19 @@ export const dj = {
       order: (ids: number[]) => post<{ success: boolean }>('/api/dj/sfx/tabs/order', { ids }),
       /** Set a tab's pads in order; pads from other tabs move into it. */
       arrange: (id: number, padIds: number[]) => post<{ success: boolean }>(`/api/dj/sfx/tabs/${id}/arrange`, { ids: padIds }),
+      /** Group pads whose names differ only by a take number. apply=false previews. */
+      autogroup: (id: number, apply: boolean) => post<SfxGroupPlan>(`/api/dj/sfx/tabs/${id}/autogroup`, { apply }),
     },
     pads: {
-      update: (id: number, patch: Partial<Pick<SfxPad, 'label' | 'color' | 'gain' | 'tabId'>>) =>
+      update: (id: number, patch: Partial<Pick<SfxPad, 'label' | 'color' | 'gain' | 'tabId' | 'variantMode'>>) =>
         request<SfxPad>(`/api/dj/sfx/pads/${id}`, { method: 'PUT', body: JSON.stringify(patch) }),
-      delete: (id: number) => request<{ success: boolean }>(`/api/dj/sfx/pads/${id}`, { method: 'DELETE' }),
+      /** group: also delete a leader's variants (the whole tile). */
+      delete: (id: number, group = false) =>
+        request<{ success: boolean }>(`/api/dj/sfx/pads/${id}${group ? '?group=1' : ''}`, { method: 'DELETE' }),
+      /** Make ids variations of leader (their own variations come along). */
+      group: (leader: number, ids: number[]) => post<{ success: boolean }>(`/api/dj/sfx/pads/${leader}/group`, { ids }),
+      /** A variation becomes its own pad; a leader dissolves its group. */
+      ungroup: (id: number) => post<{ success: boolean }>(`/api/dj/sfx/pads/${id}/ungroup`),
       setImage: (id: number, file: File) => putFile<{ image: string }>(`/api/dj/sfx/pads/${id}/image`, file),
       clearImage: (id: number) => request<{ success: boolean }>(`/api/dj/sfx/pads/${id}/image`, { method: 'DELETE' }),
     },

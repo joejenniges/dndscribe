@@ -9,7 +9,7 @@
   import { local } from '$lib/dj/live';
   import type { DjState, DjTrack } from '$lib/types';
   import { fmtMs, trackTitle } from './format';
-  import { folderName, folderDepth, folderStats, inFolder, parentOf } from './library';
+  import { folderName, folderDepth, folderStats, inFolder, parentOf, commonArtist } from './library';
 
   let {
     st,
@@ -35,6 +35,19 @@
   const libraryMs = $derived(tracks.reduce((s, t) => s + t.durationMs, 0));
   const inVoice = $derived(!!st?.connected);
   const deckTrackIds = $derived(new Set((st?.decks ?? []).map((d) => d.track?.id).filter(Boolean)));
+  // Per folder: a folder whose tracks all carry one artist tag (an
+  // uploader's name) doesn't repeat it on every row; mixed folders do.
+  const folderArtist = $derived.by(() => {
+    const by = new Map<string, DjTrack[]>();
+    for (const t of tracks) {
+      const d = parentOf(t.path);
+      const list = by.get(d) ?? [];
+      list.push(t);
+      by.set(d, list);
+    }
+    return new Map([...by].map(([d, list]) => [d, commonArtist(list)]));
+  });
+  const rowArtist = (t: DjTrack) => (t.artist && t.artist === folderArtist.get(parentOf(t.path)) ? '' : t.artist);
   // The queue's source folder: "Playing" while a deck plays, else "Queued".
   const srcChip = $derived(st?.decks?.some((d) => d.playing && d.track) ? 'Playing' : 'Queued');
   // Deck letters a track is loaded on ("A", "B", "AB"), for the row badge.
@@ -461,7 +474,7 @@
         <li class:missing={t.missing} class:current={deckTrackIds.has(t.id)} class:menu-open={menuFor === t.id}>
           <span class="row-main static">
             <span class="row-title" title={trackTitle(t)}>{trackTitle(t)}{#each onDecks(t.id) as l (l)}<span class="state-chip deck-{l}" title="Loaded on deck {l}">On {l}</span>{/each}</span>
-            <span class="tiny subtle">{[t.artist, shownPath(t)].filter(Boolean).join(' · ') || ' '}</span>
+            <span class="tiny subtle">{[rowArtist(t), shownPath(t)].filter(Boolean).join(' · ') || ' '}</span>
           </span>
           <span class="dur">{t.durationMs ? fmtMs(t.durationMs) : ''}</span>
           <span class="acts">
@@ -517,7 +530,7 @@
   /* Selected = the folder whose tracks are listed below: a filled row with
      a bar. "Playing" (the queue's source) and "On A/B" (loaded on a deck)
      are labelled chips, so neither is mistaken for the selection. */
-  .folders li.selected { background: color-mix(in srgb, var(--accent) 12%, var(--surface-raised)); box-shadow: inset 3px 0 0 var(--accent); }
+  .folders li.selected { background: var(--surface-raised); box-shadow: inset 3px 0 0 var(--primary); }
   .folders li.selected .row-title { color: var(--text); }
   .state-chip {
     display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; vertical-align: 1px;
@@ -558,6 +571,14 @@
   .row-title { font-size: 14px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row-main .tiny { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .acts { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+  /* With a mouse, row buttons appear on hover or keyboard focus only: 358
+     rows of A / B / ... was most of what the list showed. Touch screens
+     have no hover, so they keep them. Opacity, not display, so rows don't
+     reflow as the pointer moves. */
+  @media (hover: hover) and (pointer: fine) {
+    .tracks li .acts { opacity: 0; transition: opacity 0.1s; }
+    .tracks li:hover .acts, .tracks li:focus-within .acts, .tracks li.menu-open .acts { opacity: 1; }
+  }
   .acts .icon-btn, .play { width: 32px; height: 36px; flex-shrink: 0; }
   .chip-btn {
     width: 34px; height: 34px; border-radius: 7px; font-weight: 800; font-size: 12px;

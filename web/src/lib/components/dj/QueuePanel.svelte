@@ -7,6 +7,7 @@
   import { local } from '$lib/dj/live';
   import type { DjState, DjTrackInfo } from '$lib/types';
   import { fmtMs } from './format';
+  import { commonArtist } from './library';
 
   let {
     st,
@@ -50,7 +51,51 @@
     const m = Math.round((Date.now() - ms) / 60000);
     return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
   };
-  const sub = (t: DjTrackInfo) => [t.artist, t.durationMs ? fmtMs(t.durationMs) : ''].filter(Boolean).join(' · ');
+  const dominant = $derived(commonArtist([...queue, ...history]));
+  const artist = (t: DjTrackInfo) => (t.artist === dominant ? '' : t.artist);
+  const sub = (t: DjTrackInfo) => [artist(t), t.durationMs ? fmtMs(t.durationMs) : ''].filter(Boolean).join(' · ');
+
+  // ---- Drag to reorder ----
+  // Pointer events on a grip, not HTML5 drag and drop: that doesn't fire on
+  // touch screens, and the tablet is a main place this is used. The grip
+  // also takes Up / Down arrows for keyboard reordering.
+  let drag = $state<{ qid: number; from: number; to: number; startY: number; dy: number; h: number } | null>(null);
+  function gripDown(e: PointerEvent, i: number, qid: number) {
+    if (!live || e.button > 0) return;
+    const li = (e.currentTarget as HTMLElement).closest('li');
+    if (!li) return;
+    e.preventDefault();
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    } catch {
+      /* pointer already gone: the drag still follows moves over the grip */
+    }
+    drag = { qid, from: i, to: i, startY: e.clientY, dy: 0, h: li.offsetHeight || 48 };
+  }
+  function gripMove(e: PointerEvent) {
+    if (!drag) return;
+    drag.dy = e.clientY - drag.startY;
+    drag.to = Math.max(0, Math.min(queue.length - 1, drag.from + Math.round(drag.dy / drag.h)));
+  }
+  function gripUp() {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    if (d.to !== d.from) run('queue.move', { qid: d.qid, to: d.to });
+  }
+  function gripKey(e: KeyboardEvent, i: number, qid: number) {
+    const to = e.key === 'ArrowUp' ? i - 1 : e.key === 'ArrowDown' ? i + 1 : -1;
+    if (to < 0 || to >= queue.length) return;
+    e.preventDefault();
+    run('queue.move', { qid, to });
+  }
+  /** How far row i shifts to make room while another row is dragged. */
+  function shift(i: number): number {
+    if (!drag || i === drag.from) return 0;
+    if (drag.from < drag.to && i > drag.from && i <= drag.to) return -drag.h;
+    if (drag.from > drag.to && i >= drag.to && i < drag.from) return drag.h;
+    return 0;
+  }
 </script>
 
 <section class="qp card" class:stale={!live} class:collapsed aria-label="Queue and history">
@@ -93,19 +138,21 @@
           {st?.loop && st?.sourceName ? 'The queue refills from the scene when Auto DJ needs the next track.' : 'Nothing queued. Start a scene, play a folder, or add tracks from the library.'}
         </p>
       {:else}
-        <ol>
+        <ol class:dragging={!!drag}>
           {#each queue as q, i (q.qid)}
-            <li>
+            <li class:lifted={drag?.from === i}
+              style:transform={drag ? `translateY(${drag.from === i ? drag.dy : shift(i)}px)` : undefined}>
+              <button class="grip" data-owns-arrows disabled={!live} aria-label="Reorder {q.title}: drag, or press Up or Down"
+                title="Drag to reorder" onpointerdown={(e) => gripDown(e, i, q.qid)} onpointermove={gripMove}
+                onpointerup={gripUp} onpointercancel={gripUp} onkeydown={(e) => gripKey(e, i, q.qid)}>
+                <svg viewBox="0 0 12 20" aria-hidden="true"><circle cx="3" cy="4" r="1.6" /><circle cx="9" cy="4" r="1.6" /><circle cx="3" cy="10" r="1.6" /><circle cx="9" cy="10" r="1.6" /><circle cx="3" cy="16" r="1.6" /><circle cx="9" cy="16" r="1.6" /></svg>
+              </button>
               <span class="num tiny subtle">{i + 1}</span>
               <span class="main">
                 <span class="t">{q.title}</span>
                 <span class="tiny subtle">{sub(q)}</span>
               </span>
               <span class="acts">
-                <button class="icon-btn" onclick={() => run('queue.move', { qid: q.qid, to: i - 1 })} disabled={!live || i === 0}
-                  aria-label="Move {q.title} up">&#9650;</button>
-                <button class="icon-btn" onclick={() => run('queue.move', { qid: q.qid, to: i + 1 })} disabled={!live || i === queue.length - 1}
-                  aria-label="Move {q.title} down">&#9660;</button>
                 <button class="chip-btn a" onclick={() => run('deck.load', { deck: 0, trackId: q.id })} disabled={!live}
                   aria-label="Load {q.title} on deck A">A</button>
                 <button class="chip-btn b" onclick={() => run('deck.load', { deck: 1, trackId: q.id })} disabled={!live}
@@ -128,7 +175,7 @@
           <li>
             <span class="main">
               <span class="t">{h.title}</span>
-              <span class="tiny subtle">{[h.artist, ago(h.playedAt)].filter(Boolean).join(' · ')}</span>
+              <span class="tiny subtle">{[artist(h), ago(h.playedAt)].filter(Boolean).join(' · ')}</span>
             </span>
             <span class="acts">
               <button class="btn btn-sm" onclick={() => run('queue.add', { trackId: h.id, next: true })} disabled={!live}
@@ -168,7 +215,7 @@
   .tools { display: flex; gap: 4px; align-items: center; margin-left: auto; }
   .toggle svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .toggle { width: 40px; height: 40px; color: var(--text-3); }
-  .toggle.on { color: var(--accent-text, var(--accent)); background: var(--accent-soft); }
+  .toggle.on { color: var(--text); background: var(--primary-soft); box-shadow: inset 0 0 0 1px var(--primary-line); }
   .list { flex: 1; min-height: 0; overflow-y: auto; }
   ol { list-style: none; margin: 0; padding: 0; }
   li { display: flex; align-items: center; gap: 10px; padding: 4px 10px; min-height: 48px; border-bottom: 1px solid var(--border-color); }
@@ -178,6 +225,23 @@
   .t { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .main .tiny { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .acts { display: flex; gap: 4px; align-items: center; flex-shrink: 0; }
+  /* With a mouse, row buttons (and the grip) show on hover or focus only;
+     touch screens keep them since they have no hover. */
+  @media (hover: hover) and (pointer: fine) {
+    li .acts, li .grip { opacity: 0; transition: opacity 0.1s; }
+    li:hover .acts, li:focus-within .acts, li:hover .grip, li:focus-within .grip, li.lifted .grip { opacity: 1; }
+    ol.dragging li .acts { opacity: 0; }
+  }
+  .grip {
+    width: 24px; height: 36px; margin-right: -6px; flex-shrink: 0; padding: 0; border: 0; background: none;
+    color: var(--text-3); cursor: grab; touch-action: none; display: grid; place-items: center; border-radius: var(--radius-sm);
+  }
+  .grip svg { width: 10px; height: 16px; fill: currentColor; }
+  .grip:hover { color: var(--text); }
+  li { position: relative; background: var(--surface); }
+  ol.dragging li { transition: transform 0.12s ease; }
+  ol.dragging li.lifted { transition: none; z-index: 2; cursor: grabbing; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); background: var(--surface-raised); }
+  @media (prefers-reduced-motion: reduce) { ol.dragging li { transition: none; } }
   .acts .icon-btn { width: 36px; height: 36px; font-size: 12px; color: var(--text-2); }
   .chip-btn {
     width: 36px; height: 36px; border-radius: 7px; font-weight: 800; font-size: 13px; color: var(--text);

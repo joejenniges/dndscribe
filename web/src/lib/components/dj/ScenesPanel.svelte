@@ -114,7 +114,7 @@
             class:active={state === 'playing' || state === 'starting'}
             class:paused={state === 'paused'}
             class:hasimg={!!s.image}
-            style:--scene-color={s.color || 'var(--accent)'}
+            style:--scene-color={s.color || 'var(--text-3)'}
             style:background-image={s.image ? `url(${dj.sfx.imageUrl(s.image)})` : undefined}
             onclick={() => tap(s)}
             disabled={pending === s.id || (!arranging && (!live || (!inVoice && s.folders.length > 0)))}
@@ -165,7 +165,7 @@
   .strip .scene-wrap { flex: 1 0 170px; max-width: 260px; scroll-snap-align: start; }
   .scene-wrap { position: relative; }
   .scene {
-    --scene-color: var(--accent);
+    --scene-color: var(--text-3);
     position: relative; overflow: hidden;
     width: 100%; min-height: 116px; padding: 14px 14px 12px; border-radius: var(--radius-lg); text-align: left;
     display: flex; flex-direction: column; justify-content: space-between; gap: 10px;

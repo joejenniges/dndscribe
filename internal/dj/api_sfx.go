@@ -39,7 +39,7 @@ func (h *Handler) mountSoundboard() {
 			RequestID string `json:"requestId"`
 		}
 		_ = readBody(r, &body)
-		if err := sb.Trigger(r.Context(), id, body.RequestID); err != nil {
+		if err := sb.Trigger(r.Context(), id, body.RequestID, false); err != nil {
 			writePlayErr(w, err)
 			return
 		}
@@ -208,6 +208,10 @@ func (h *Handler) mountSoundboard() {
 			return
 		}
 		p.Gain = clamp01(p.Gain)
+		if p.VariantMode != db.VariantCycle {
+			p.VariantMode = db.VariantRandom
+		}
+		p.VariantOf = cur.VariantOf // grouping changes only through group/ungroup
 		if _, err := db.UpdateSfxPad(r.Context(), p); err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
@@ -221,8 +225,59 @@ func (h *Handler) mountSoundboard() {
 		if !ok {
 			return
 		}
-		if err := sb.DeletePad(r.Context(), id); err != nil {
+		if err := sb.DeletePad(r.Context(), id, r.URL.Query().Get("group") == "1"); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		h.changed()
+		writeJSON(w, http.StatusOK, map[string]bool{"success": true})
+	})
+	// Variation groups (variants.go).
+	m.HandleFunc("POST /api/dj/sfx/tabs/{id}/autogroup", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := pathID(w, r)
+		if !ok {
+			return
+		}
+		var body struct {
+			Apply bool `json:"apply"`
+		}
+		_ = readBody(r, &body)
+		res, err := sb.AutoGroup(r.Context(), id, body.Apply)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if body.Apply {
+			h.changed()
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+	m.HandleFunc("POST /api/dj/sfx/pads/{id}/group", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := pathID(w, r)
+		if !ok {
+			return
+		}
+		var body struct {
+			IDs []int64 `json:"ids"`
+		}
+		if err := readBody(r, &body); err != nil || len(body.IDs) == 0 {
+			writeErr(w, http.StatusBadRequest, "ids are required")
+			return
+		}
+		if err := db.GroupSfxPads(r.Context(), id, body.IDs); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		h.changed()
+		writeJSON(w, http.StatusOK, map[string]bool{"success": true})
+	})
+	m.HandleFunc("POST /api/dj/sfx/pads/{id}/ungroup", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := pathID(w, r)
+		if !ok {
+			return
+		}
+		if err := db.UngroupSfxPad(r.Context(), id); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		h.changed()

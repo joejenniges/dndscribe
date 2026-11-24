@@ -31,7 +31,19 @@ type SfxPad struct {
 	ImageKey     *string `json:"image"` // nil = no image; served at /api/dj/sfx/images/{key}
 	Gain         float64 `json:"gain"`  // 0..1
 	Position     int     `json:"position"`
+	// Variation groups: a pad with VariantOf set is one take of the pad it
+	// points at (the group's leader) and has no tile of its own. Tapping the
+	// leader plays one of the group's sounds (leader included), chosen by
+	// the leader's VariantMode: "random" (never the same one twice in a row)
+	// or "cycle" (each in turn). One level only: a leader is never a variant.
+	VariantOf   *int64 `json:"variantOf"`
+	VariantMode string `json:"variantMode"`
 }
+
+const (
+	VariantRandom = "random"
+	VariantCycle  = "cycle"
+)
 
 func migrateSfx(ctx context.Context) error {
 	stmts := []string{
@@ -55,6 +67,9 @@ func migrateSfx(ctx context.Context) error {
 			created_at TIMESTAMPTZ DEFAULT NOW()
 		)`,
 		`CREATE INDEX IF NOT EXISTS dj_sfx_pads_tab ON dj_sfx_pads (tab_id, position)`,
+		`ALTER TABLE dj_sfx_pads ADD COLUMN IF NOT EXISTS variant_of BIGINT REFERENCES dj_sfx_pads(id) ON DELETE SET NULL`,
+		`ALTER TABLE dj_sfx_pads ADD COLUMN IF NOT EXISTS variant_mode TEXT NOT NULL DEFAULT 'random'`,
+		`CREATE INDEX IF NOT EXISTS dj_sfx_pads_variant ON dj_sfx_pads (variant_of) WHERE variant_of IS NOT NULL`,
 	}
 	for _, s := range stmts {
 		if _, err := pool.Exec(ctx, s); err != nil {
@@ -129,12 +144,12 @@ func ReorderSfxTabs(ctx context.Context, ids []int64) error {
 
 // ---- Pads ----
 
-const padCols = `id, tab_id, label, file_key, original_name, duration_ms, color, image_key, gain, position`
+const padCols = `id, tab_id, label, file_key, original_name, duration_ms, color, image_key, gain, position, variant_of, variant_mode`
 
 func scanPad(row pgx.Row) (SfxPad, error) {
 	var p SfxPad
 	var gain float32
-	err := row.Scan(&p.ID, &p.TabID, &p.Label, &p.FileKey, &p.OriginalName, &p.DurationMs, &p.Color, &p.ImageKey, &gain, &p.Position)
+	err := row.Scan(&p.ID, &p.TabID, &p.Label, &p.FileKey, &p.OriginalName, &p.DurationMs, &p.Color, &p.ImageKey, &gain, &p.Position, &p.VariantOf, &p.VariantMode)
 	p.Gain = math.Round(float64(gain)*1000) / 1000 // REAL storage: 0.7 reads back as 0.69999
 	return p, err
 }
@@ -186,14 +201,95 @@ func CreateSfxPad(ctx context.Context, p SfxPad) (*SfxPad, error) {
 // UpdateSfxPad saves label, color and gain. Moving a pad to another tab puts
 // it at the end of that tab.
 func UpdateSfxPad(ctx context.Context, p SfxPad) (bool, error) {
-	tag, err := pool.Exec(ctx, `
-		UPDATE dj_sfx_pads SET label = $2, color = $3, gain = $4,
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `
+		UPDATE dj_sfx_pads SET label = $2, color = $3, gain = $4, variant_mode = $6,
 			position = CASE WHEN tab_id = $5 THEN position
 				ELSE COALESCE((SELECT MAX(position) + 1 FROM dj_sfx_pads WHERE tab_id = $5), 0) END,
 			tab_id = $5
 		WHERE id = $1`,
-		p.ID, p.Label, p.Color, p.Gain, p.TabID)
-	return tag.RowsAffected() > 0, err
+		p.ID, p.Label, p.Color, p.Gain, p.TabID, p.VariantMode)
+	if err != nil {
+		return false, err
+	}
+	// A group moves as one.
+	if _, err := tx.Exec(ctx, `UPDATE dj_sfx_pads SET tab_id = $2 WHERE variant_of = $1`, p.ID, p.TabID); err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, tx.Commit(ctx)
+}
+
+// ListSfxGroup returns a leader's variants (not the leader), in order.
+func ListSfxGroup(ctx context.Context, leaderID int64) ([]SfxPad, error) {
+	return listSfxPads(ctx, `WHERE variant_of = $1`, leaderID)
+}
+
+// GroupSfxPads makes ids variants of leader. A pad that leads its own
+// group brings its variants along (groups are one level deep). A leader
+// that is itself a variant is resolved to its own leader first.
+func GroupSfxPads(ctx context.Context, leader int64, ids []int64) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var tabID int64
+	var up *int64
+	if err := tx.QueryRow(ctx, `SELECT tab_id, variant_of FROM dj_sfx_pads WHERE id = $1`, leader).Scan(&tabID, &up); err != nil {
+		return fmt.Errorf("group leader: %w", err)
+	}
+	if up != nil {
+		leader = *up
+	}
+	for _, id := range ids {
+		if id == leader {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `UPDATE dj_sfx_pads SET variant_of = $2, tab_id = $3 WHERE variant_of = $1`, id, leader, tabID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE dj_sfx_pads SET variant_of = $2, tab_id = $3 WHERE id = $1`, id, leader, tabID); err != nil {
+			return err
+		}
+	}
+	// The leader must not point anywhere (it may have been a variant of
+	// one of the ids just moved).
+	if _, err := tx.Exec(ctx, `UPDATE dj_sfx_pads SET variant_of = NULL WHERE id = $1`, leader); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// UngroupSfxPad turns a variant back into its own pad (at the end of its
+// tab), or, for a leader, dissolves its whole group.
+func UngroupSfxPad(ctx context.Context, id int64) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var tabID int64
+	var up *int64
+	if err := tx.QueryRow(ctx, `SELECT tab_id, variant_of FROM dj_sfx_pads WHERE id = $1`, id).Scan(&tabID, &up); err != nil {
+		return fmt.Errorf("pad not found")
+	}
+	where := `id = $1`
+	if up == nil {
+		where = `variant_of = $1`
+	}
+	// Positions after the tab's last tile, keeping the group's own order.
+	if _, err := tx.Exec(ctx, `
+		WITH base AS (SELECT COALESCE(MAX(position), 0) AS m FROM dj_sfx_pads WHERE tab_id = $2),
+		moved AS (SELECT id, ROW_NUMBER() OVER (ORDER BY position, id) AS n FROM dj_sfx_pads WHERE `+where+`)
+		UPDATE dj_sfx_pads p SET variant_of = NULL, position = base.m + moved.n
+		FROM base, moved WHERE p.id = moved.id`, id, tabID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // SetSfxPadSound points a pad at a new sound file and returns the previous
@@ -222,15 +318,39 @@ func SetSfxPadImage(ctx context.Context, id int64, key *string) (old *string, er
 	return old, err
 }
 
+// DeleteSfxPad deletes one pad. Deleting a group's leader promotes its
+// first variant to lead the group, taking over the tile's name, colour,
+// volume, mode and place, so deleting one take never breaks up the group.
 func DeleteSfxPad(ctx context.Context, id int64) (*SfxPad, error) {
-	p, err := scanPad(pool.QueryRow(ctx, `DELETE FROM dj_sfx_pads WHERE id = $1 RETURNING `+padCols, id))
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	var next int64
+	err = tx.QueryRow(ctx, `SELECT id FROM dj_sfx_pads WHERE variant_of = $1 ORDER BY position, id LIMIT 1`, id).Scan(&next)
+	if err != nil && err != pgx.ErrNoRows {
+		return nil, err
+	}
+	if err == nil {
+		if _, err := tx.Exec(ctx, `
+			UPDATE dj_sfx_pads n SET variant_of = NULL, label = o.label, color = o.color, gain = o.gain,
+				variant_mode = o.variant_mode, position = o.position
+			FROM dj_sfx_pads o WHERE o.id = $1 AND n.id = $2`, id, next); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE dj_sfx_pads SET variant_of = $2 WHERE variant_of = $1`, id, next); err != nil {
+			return nil, err
+		}
+	}
+	p, err := scanPad(tx.QueryRow(ctx, `DELETE FROM dj_sfx_pads WHERE id = $1 RETURNING `+padCols, id))
 	if err == pgx.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return &p, nil
+	return &p, tx.Commit(ctx)
 }
 
 // ArrangeSfxTab makes ids the contents of tab, in order. Pads listed from
@@ -243,6 +363,9 @@ func ArrangeSfxTab(ctx context.Context, tabID int64, ids []int64) error {
 	defer tx.Rollback(ctx)
 	for i, id := range ids {
 		if _, err := tx.Exec(ctx, `UPDATE dj_sfx_pads SET tab_id = $2, position = $3 WHERE id = $1`, id, tabID, i); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE dj_sfx_pads SET tab_id = $2 WHERE variant_of = $1`, id, tabID); err != nil {
 			return err
 		}
 	}

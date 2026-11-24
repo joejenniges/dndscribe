@@ -405,7 +405,7 @@
   .dest { border: 0; padding: 0; margin: 10px 0 14px; display: flex; flex-direction: column; gap: 8px; }
   .dest legend { margin-bottom: 8px; font-weight: 600; }
   .radio { display: flex; align-items: center; gap: 10px; min-height: var(--touch); font-weight: 600; }
-  .radio input { width: 20px; height: 20px; accent-color: var(--accent); }
+  .radio input { width: 20px; height: 20px; accent-color: var(--primary); }
   .sub { padding-left: 30px; display: flex; flex-direction: column; gap: 10px; }
 
   .preview { margin-top: 10px; }
@@ -415,7 +415,7 @@
 
   .progress-head { display: flex; justify-content: space-between; margin-bottom: 8px; }
   .bar { height: 8px; border-radius: 4px; background: var(--surface-raised); overflow: hidden; }
-  .bar > div { height: 100%; background: var(--accent); transition: width 0.2s; }
+  .bar > div { height: 100%; background: var(--primary); transition: width 0.2s; }
   .status-list { max-height: 320px; margin-top: 14px; }
   .status-list li { display: flex; flex-wrap: wrap; gap: 4px 10px; border-bottom: 1px solid var(--border-color); padding: 6px 0; }
   .status-list .name { flex: 1; min-width: 0; }
