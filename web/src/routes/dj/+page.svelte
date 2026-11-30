@@ -17,7 +17,7 @@
   import { wsConnected } from '$lib/stores/ws';
   import { addToast } from '$lib/stores/toast';
   import { deviceKind, local } from '$lib/dj/live';
-  import type { DjScene, DjTrack } from '$lib/types';
+  import type { DjScene, DjTrack, FxPreset, FxTarget } from '$lib/types';
   import ScrollLanes from '$lib/components/dj/ScrollLanes.svelte';
   import CueMenu from '$lib/components/dj/CueMenu.svelte';
   import CueEditor from '$lib/components/dj/CueEditor.svelte';
@@ -29,6 +29,8 @@
   import SoundboardPanel from '$lib/components/dj/SoundboardPanel.svelte';
   import VoiceControl from '$lib/components/dj/VoiceControl.svelte';
   import DjStatusBar from '$lib/components/dj/DjStatusBar.svelte';
+  import FxStrip from '$lib/components/dj/FxStrip.svelte';
+  import FxRack from '$lib/components/dj/FxRack.svelte';
   import UploadDialog from '$lib/components/dj/UploadDialog.svelte';
   import { fromDrop } from '$lib/components/dj/library';
   import Modal from '$lib/components/ui/Modal.svelte';
@@ -42,7 +44,12 @@
   let loaded = $state(false);
   let selectedFolder = $state('');
 
+  let fxPresets = $state<FxPreset[]>([]);
+
   async function load() {
+    // Effects presets load on their own: an error there shouldn't hide the
+    // library.
+    dj.fx.presets().then((p) => (fxPresets = p)).catch((e) => addToast(`Couldn't load FX presets: ${(e as Error).message}`, 'error'));
     try {
       [tracks, folders, scenes] = await Promise.all([dj.tracks(), dj.folders.list(), dj.scenes.list()]);
       if (selectedFolder && !folders.includes(selectedFolder)) selectedFolder = '';
@@ -244,6 +251,23 @@
     savePanes();
   }
 
+  // ---- FX rack: open/closed and target are this device's choice ----
+  let fxOpen = $state(local.get('dj.fx.open') === '1');
+  let fxTarget = $state<FxTarget>((local.get('dj.fx.target') as FxTarget | null) ?? 'deckA');
+  let fxDialog = $state(false); // Performance mode shows the rack in a dialog
+  $effect(() => local.set('dj.fx.open', fxOpen ? '1' : '0'));
+  $effect(() => local.set('dj.fx.target', fxTarget));
+  // The rack takes what's left under the decks, keeping the queue a short
+  // but usable height (header and a couple of rows); between 240 and 420px.
+  // Short screens scroll the centre pane rather than squash the rack.
+  let consoleRealH = $state(240);
+  let stripH = $state(50);
+  const RACK_QUEUE = 100;
+  // A narrow centre stacks the rack's columns (more height for the same
+  // controls); the pane scrolls there anyway, so give it room.
+  let centerW = $state(1000);
+  const rackH = $derived(centerW < 980 ? 440 : Math.round(Math.min(420, Math.max(240, centerH - wavesH - consoleRealH - stripH - 4 * 12 - RACK_QUEUE))));
+
   // Performance mode library drawer.
   let perfLanes = $state(local.get('dj.perf.lanes') === '1');
   function togglePerfLanes() {
@@ -393,25 +417,33 @@
           {/if}
         {/if}
 
-        <section class="center" aria-label="Decks and mixer" bind:clientHeight={centerH}>
+        <section class="center" aria-label="Decks and mixer" bind:clientHeight={centerH} bind:clientWidth={centerW}>
           <!-- v4: scrolling beat lanes on top; each deck's whole-track
                overview now sits inside its deck panel. -->
           <div class="waves" bind:clientHeight={wavesH}>
             <ScrollLanes {st} {live} />
           </div>
-          <div class="console" bind:this={consoleEl}
+          <div class="console" bind:this={consoleEl} bind:clientHeight={consoleRealH}
             style:height={!stacked && consoleH ? `${Math.min(consoleH, maxConsole)}px` : null}>
             <DeckPanel {st} deck={0} {live} />
             <Mixer {st} {live} />
             <DeckPanel {st} deck={1} {live} />
           </div>
-          {#if !queueCollapsed && !stacked}
+          <div class="fxwrap" bind:clientHeight={stripH}>
+            <FxStrip {st} {live} presets={fxPresets} bind:rackOpen={fxOpen} bind:rackTarget={fxTarget} />
+          </div>
+          {#if fxOpen}
+            <div class="rackwrap" style:height={stacked ? null : `${rackH}px`}>
+              <FxRack {st} {live} presets={fxPresets} bind:target={fxTarget} onclose={() => (fxOpen = false)} onchanged={load} />
+            </div>
+          {/if}
+          {#if !queueCollapsed && !stacked && !fxOpen}
             <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
             <div class="vgutter" role="separator" aria-orientation="horizontal" aria-label="Resize decks and queue (Home: natural height)"
               aria-valuemin={MIN_CONSOLE} aria-valuemax={maxConsole} aria-valuenow={consoleH ?? undefined} tabindex="0"
               onpointerdown={vDown} onpointermove={vMove} onpointerup={vUp} onpointercancel={vUp} onkeydown={vKey}></div>
           {/if}
-          <div class="qwrap" class:collapsed={queueCollapsed}>
+          <div class="qwrap" class:collapsed={queueCollapsed} class:short={fxOpen}>
             <QueuePanel {st} {live} bind:collapsed={queueCollapsed} />
           </div>
         </section>
@@ -472,6 +504,8 @@
                 {/each}
               </div>
               <Mixer {st} {live} strip />
+              <FxStrip {st} {live} presets={fxPresets} chips bind:rackTarget={fxTarget}
+                onopenrack={(t) => { fxTarget = t; fxDialog = true; }} />
             </div>
             <div class="ptrig">
               <div class="card scenes-box">
@@ -517,6 +551,12 @@
 
 <CueMenu />
 <CueEditor />
+
+<Modal bind:open={fxDialog} title="FX rack" width="min(1180px, 96vw)">
+  <div class="rack-dialog">
+    <FxRack {st} {live} presets={fxPresets} bind:target={fxTarget} onchanged={load} />
+  </div>
+</Modal>
 
 <UploadDialog bind:this={uploadDialog} bind:open={uploadOpen} bind:uploading bind:progress={uploadProgress}
   {folders} defaultFolder={selectedFolder} />
@@ -595,7 +635,16 @@
   .vgutter:hover::after, .vgutter:focus-visible::after { background: var(--accent); }
   .vgutter:focus-visible { outline: none; }
   .qwrap { flex: 1 1 0; display: flex; min-height: 160px; }
+  /* Not sticky: pinned to the bottom it would sit over the mixer (and the
+     crossfader) whenever the decks are taller than the pane. */
+  .fxwrap { flex-shrink: 0; min-width: 0; }
+  .rackwrap { flex-shrink: 0; min-width: 0; display: flex; flex-direction: column; }
+  .rackwrap > :global(.rack) { flex: 1; }
+  .rack-dialog { height: min(640px, 72vh); display: flex; flex-direction: column; }
+  .rack-dialog > :global(.rack) { flex: 1; border: 0; }
+  .rack-dialog :global(.rack .rh h2) { display: none; } /* the dialog already says FX rack */
   .qwrap.collapsed { flex: 0 0 auto; min-height: 0; }
+  .qwrap.short:not(.collapsed) { min-height: 100px; }
   .qwrap :global(.qp) { flex: 1; }
   @container (max-width: 820px) {
     .console { grid-template-columns: 1fr 1fr; }

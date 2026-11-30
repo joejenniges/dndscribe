@@ -296,6 +296,8 @@ export interface DjState {
   sfx: DjSfxPlaying[];
   /** Soundboard bus gain, 0..1. */
   sfxGain: number;
+  /** Effects per target: deckA, deckB, music, sfx (in that order). */
+  fx: FxTargetState[];
 
   // Single-transport view for older UI.
   playing: boolean;
@@ -307,6 +309,66 @@ export interface DjState {
 
   /** Client clock when this state arrived; used to extrapolate positions. */
   receivedAt?: number;
+}
+
+// ---- Effects (v5, internal/dj/fx.go) ----
+
+export type FxTarget = 'deckA' | 'deckB' | 'music' | 'sfx';
+export type FxBandType = 'lowshelf' | 'peaking' | 'highshelf';
+
+export interface FxBand {
+  type: FxBandType;
+  hz: number;
+  gainDb: number;
+  q: number;
+}
+
+export interface FxFilter {
+  enabled: boolean;
+  hz: number;
+  /** dB per octave. */
+  slope: 12 | 24;
+}
+
+export interface FxParams {
+  schemaVersion: number;
+  eq: { enabled: boolean; bands: FxBand[] };
+  highPass: FxFilter;
+  lowPass: FxFilter;
+  reverb: {
+    enabled: boolean;
+    roomSize: number;
+    /** RT60: time for the tail to fall 60 dB. */
+    decayMs: number;
+    preDelayMs: number;
+    damping: number;
+    /** Reverb mix at full strength, 0..1. */
+    wet: number;
+  };
+  /** Make-up gain. */
+  outputDb: number;
+}
+
+export interface FxTargetState {
+  target: FxTarget;
+  presetId: number | null;
+  presetName: string;
+  enabled: boolean;
+  /** Strength 0..1: scales the whole preset (0 = clean). */
+  wet: number;
+  params: FxParams;
+  /** Params differ from the preset's saved ones. */
+  modified: boolean;
+  error?: string;
+}
+
+export interface FxPreset {
+  id: number;
+  name: string;
+  builtin: boolean;
+  slug?: string;
+  params: FxParams;
+  position: number;
 }
 
 export interface DjMeters {

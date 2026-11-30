@@ -1,4 +1,4 @@
-import type { ConnectUrl,
+import type { ConnectUrl, FxPreset, FxTarget, FxParams,
   Campaign, Session, TranscriptionLine, VoiceChannel, VoiceMember,
   BotStatus, IgnoredUser, NicknamePreset, NicknameCategory,
   SessionPreview, SearchResult,
@@ -317,6 +317,18 @@ export const dj = {
   upload: uploadTrack,
   /** Which of these upload targets already exist (asked before a batch). */
   existing: (paths: string[]) => post<{ existing: string[] }>('/api/dj/files/exists', { paths }),
+
+  /** Effects presets. Live target changes are WebSocket commands (fx.*). */
+  fx: {
+    presets: () => request<FxPreset[]>('/api/dj/fx/presets'),
+    /** Save As. With target, saves that target's live params and attaches it. */
+    create: (name: string, from: { target: FxTarget } | { params: FxParams }) =>
+      post<FxPreset>('/api/dj/fx/presets', { name, ...from }),
+    /** Rename, or with target save that target's live params into it. */
+    update: (id: number, patch: { name?: string; target?: FxTarget; params?: FxParams }) =>
+      request<FxPreset>(`/api/dj/fx/presets/${id}`, { method: 'PUT', body: JSON.stringify(patch) }),
+    delete: (id: number) => request<{ success: boolean }>(`/api/dj/fx/presets/${id}`, { method: 'DELETE' }),
+  },
 
   sfx: {
     list: () => request<{ tabs: SfxTab[]; pads: SfxPad[] }>('/api/dj/sfx'),
