@@ -126,20 +126,17 @@ func (e *Engine) mixDeck(d *deck, acc []float64) bool {
 	}
 	d.tails = kept
 
+	// The deck's meter is taken after its FX, in mixFrameLocked.
 	g0, g1 := d.curGain*r0, d.gain*r1
-	peak := 0.0
 	if contributed {
 		for i := 0; i < FrameSamples; i++ {
 			g := g0 + (g1-g0)*float64(i)/FrameSamples
 			for c := 0; c < Channels; c++ {
 				j := i*Channels + c
-				s := tmp[j] * g
-				acc[j] += s
-				peak = math.Max(peak, math.Abs(s))
+				acc[j] += tmp[j] * g
 			}
 		}
 	}
-	d.peak = math.Max(d.peak, math.Min(1, peak/math.MaxInt16))
 	d.curGain = d.gain
 	d.run = r1
 	if r1 == 0 && !d.playing {

@@ -27,6 +27,14 @@ import (
 //		Deck B --gain--/                           +-- master -- limiter -- opus
 //		Soundboard effects -- effects gain --------+
 //
+//	  Effects (fx.go, fxdsp.go) insert as:
+//	    deck -> gain/play ramp -> deck FX -> crossfader -> music bus FX
+//	    soundboard -> effects gain -> SFX bus FX
+//	    (music + sfx) -> master -> limiter
+//	  Deck FX sit after the deck's gain and play ramp, so pausing lets a
+//	  reverb tail ring out, and before the crossfader, so a deck's tail
+//	  fades away with the deck.
+//
 //	  - A deck holds one loaded track and plays/pauses/seeks independently.
 //	  - The crossfader x (0 = A, 1 = B) is server state. A user can move it;
 //	    automated transitions (scene changes, Auto DJ, Next) move it over time.
@@ -75,6 +83,9 @@ type Engine struct {
 	sfxSeenOrder []string
 
 	masterPeak float64 // meter accumulator, reset when read
+
+	// Effects chains per target (fx.go): deckA, deckB, music, sfx.
+	fx [fxTargetCount]*fxChain
 
 	// Hotcue and goto definitions per track id (cues.go).
 	cues      map[int64]*db.DJTrackCues
@@ -188,6 +199,9 @@ func NewEngine(ffmpegPath, musicDir string, out Output, enc Encoder, volume, fad
 	for i := range e.decks {
 		e.decks[i] = &deck{idx: i, gain: 1, curGain: 1}
 	}
+	for i := range e.fx {
+		e.fx[i] = newFxChain()
+	}
 	return e
 }
 
@@ -239,8 +253,9 @@ func (e *Engine) tick(buf []byte) {
 			e.sending = false
 			e.speakingOffIn = 0
 			// Effects are moments: one cut off by a voice drop shouldn't
-			// play late after the reconnect.
+			// play late after the reconnect. Reverb tails likewise.
 			e.sfx = nil
+			e.resetFxLocked()
 		}
 		e.notify()
 	}
@@ -331,7 +346,7 @@ func (e *Engine) idleGlideLocked() {
 // play and the caller should go quiet.
 func (e *Engine) mixFrameLocked() ([]int16, bool) {
 	musicOn := e.decks[0].sounding() || e.decks[1].sounding()
-	if !musicOn && len(e.sfx) == 0 {
+	if !musicOn && len(e.sfx) == 0 && !e.fxTailingLocked() {
 		e.idleGlideLocked()
 		return nil, false
 	}
@@ -340,6 +355,10 @@ func (e *Engine) mixFrameLocked() ([]int16, bool) {
 
 	var bus [2][FrameLen]float64
 	var contributed bool
+	var prePeak [2]float64
+	for i, d := range e.decks {
+		prePeak[i] = d.peak
+	}
 	for i, d := range e.decks {
 		was := d.playing
 		contributed = e.mixDeck(d, bus[i][:]) || contributed
@@ -366,24 +385,44 @@ func (e *Engine) mixFrameLocked() ([]int16, bool) {
 
 	var fx [FrameLen]float64
 	fxOn := e.mixSfxLocked(fx[:])
+	tailing := e.fxTailingLocked()
 
-	if !contributed && !fxOn && !e.decks[0].sounding() && !e.decks[1].sounding() && len(e.sfx) == 0 {
+	if !contributed && !fxOn && !tailing && !e.decks[0].sounding() && !e.decks[1].sounding() && len(e.sfx) == 0 {
 		e.xfade = x1
 		e.finishAutoLocked()
 		return nil, false
 	}
 
-	m0, m1 := e.curVolume, e.volume
-	out := make([]int16, FrameLen)
-	peak := 0.0
+	// Deck FX, then meter the deck as it reaches the crossfader.
+	for i, d := range e.decks {
+		e.runFxLocked(i, bus[i][:])
+		p := 0.0
+		for _, s := range bus[i] {
+			p = math.Max(p, math.Abs(s))
+		}
+		d.peak = math.Max(prePeak[i], math.Min(1, p/math.MaxInt16))
+	}
+	var music [FrameLen]float64
 	for i := 0; i < FrameSamples; i++ {
 		t := float64(i) / FrameSamples
 		wa := wa0 + (wa1-wa0)*t
 		wb := wb0 + (wb1-wb0)*t
-		gm := m0 + (m1-m0)*t
 		for c := 0; c < Channels; c++ {
 			j := i*Channels + c
-			s := softClip((bus[0][j]*wa+bus[1][j]*wb)*gm + fx[j]*gm)
+			music[j] = bus[0][j]*wa + bus[1][j]*wb
+		}
+	}
+	e.runFxLocked(fxMusic, music[:])
+	e.runFxLocked(fxSfx, fx[:])
+
+	m0, m1 := e.curVolume, e.volume
+	out := make([]int16, FrameLen)
+	peak := 0.0
+	for i := 0; i < FrameSamples; i++ {
+		gm := m0 + (m1-m0)*float64(i)/FrameSamples
+		for c := 0; c < Channels; c++ {
+			j := i*Channels + c
+			s := softClip((music[j] + fx[j]) * gm)
 			out[j] = int16(s)
 			peak = math.Max(peak, math.Abs(s))
 		}

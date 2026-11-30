@@ -144,6 +144,9 @@ func main() {
 	}
 	djHandler.Beats = djBeats
 	djEngine.SetCueLoader(db.GetDJTrackCues)
+	if err := djHandler.LoadFx(context.Background()); err != nil {
+		log.Printf("DJ: effects presets: %v", err)
+	}
 	djCtx, djCancel := context.WithCancel(context.Background())
 	defer djCancel()
 	go djEngine.Run(djCtx)

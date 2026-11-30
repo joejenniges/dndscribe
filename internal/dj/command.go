@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -104,6 +105,9 @@ func (h *Handler) HandleWS(raw []byte) any {
 }
 
 func (h *Handler) runCommand(ctx context.Context, c wsCommand) error {
+	if strings.HasPrefix(c.Cmd, "fx.") {
+		return h.runFx(ctx, c)
+	}
 	var a struct {
 		Deck       *int     `json:"deck"`
 		TrackID    *int64   `json:"trackId"`

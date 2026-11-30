@@ -37,6 +37,9 @@ type Handler struct {
 
 	acks ackCache // recent WebSocket command results, by id
 
+	fxSaveMu    sync.Mutex
+	fxSaveTimer *time.Timer
+
 	// TestChannel shows or hides the pretend voice channel (set up in main;
 	// the bot owns it). Nil = not available.
 	TestChannel interface {
@@ -57,6 +60,7 @@ const maxUploadBytes = 2 << 30
 func NewHandler(engine *Engine, library *Library, sb *Soundboard, waves *Waveforms) *Handler {
 	h := &Handler{engine: engine, library: library, sb: sb, waves: waves, mux: http.NewServeMux()}
 	m := h.mux
+	h.registerFx()
 
 	m.HandleFunc("GET /api/dj/state", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, h.engine.State())

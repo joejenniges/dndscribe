@@ -226,6 +226,9 @@ func runMigrations(ctx context.Context) error {
 	if err := migrateSfx(ctx); err != nil {
 		return fmt.Errorf("soundboard migration: %w", err)
 	}
+	if err := migrateFx(ctx); err != nil {
+		return fmt.Errorf("effects migration: %w", err)
+	}
 	if err := migrateWaveforms(ctx); err != nil {
 		return fmt.Errorf("waveform migration: %w", err)
 	}

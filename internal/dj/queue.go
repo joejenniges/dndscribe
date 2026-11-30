@@ -326,6 +326,11 @@ func (e *Engine) Stop(fadeSeconds *float64) {
 			v.stopping = deClickSamples
 		}
 	}
+	// Reverb tails fade with everything else (at least 200 ms, so an
+	// instant stop doesn't click the tail off).
+	for _, c := range e.fx {
+		c.flush(max(frames, 10))
+	}
 	e.q.clear()
 	e.pausedByPauseAll = nil
 	e.notify()
@@ -338,6 +343,7 @@ func (e *Engine) stopAllNowLocked() {
 	e.auto = nil
 	e.q.clear()
 	e.pausedByPauseAll = nil
+	e.resetFxLocked()
 }
 
 // SetPaused is the old single-transport pause: pause pauses every playing
@@ -589,6 +595,9 @@ type State struct {
 	Sfx     []SfxPlaying `json:"sfx"`
 	SfxGain float64      `json:"sfxGain"`
 
+	// Effects per target, in fxTargetNames order.
+	Fx []FxTargetState `json:"fx"`
+
 	// Single-transport view of the above, for the pre-v3 page.
 	Playing     bool        `json:"playing"`
 	Paused      bool        `json:"paused"`
@@ -636,6 +645,7 @@ func (e *Engine) State() State {
 		Error:       e.lastErr,
 		Sfx:         e.sfxStateLocked(),
 		SfxGain:     e.sfxGain,
+		Fx:          e.fxStateLocked(),
 		UpNext:      []TrackInfo{},
 	}
 	for i, d := range e.decks {
