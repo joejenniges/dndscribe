@@ -298,6 +298,8 @@ export interface DjState {
   sfxGain: number;
   /** Effects per target: deckA, deckB, music, sfx (in that order). */
   fx: FxTargetState[];
+  /** "All FX" switch: off fades every target to dry over fadeSeconds. */
+  fxOn: boolean;
 
   // Single-transport view for older UI.
   playing: boolean;

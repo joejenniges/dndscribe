@@ -470,7 +470,8 @@
               <ScenesPanel {st} {live} bind:scenes {tracks} {folders} {loaded} onchanged={load} />
             </div>
             <div class="card sb-box">
-              <SoundboardPanel bind:this={soundboard} {st} {live} />
+              <SoundboardPanel bind:this={soundboard} {st} {live} fxPresets={fxPresets}
+                onfxedit={(t) => { fxTarget = t; fxOpen = true; }} />
             </div>
           </aside>
         {/if}
@@ -512,7 +513,8 @@
                 <ScenesPanel {st} {live} bind:scenes {tracks} {folders} {loaded} strip onchanged={load} />
               </div>
               <div class="card sb-box">
-                <SoundboardPanel bind:this={soundboard} {st} {live} big />
+                <SoundboardPanel bind:this={soundboard} {st} {live} big fxPresets={fxPresets}
+                  onfxedit={(t) => { fxTarget = t; fxDialog = true; }} />
               </div>
             </div>
           </div>

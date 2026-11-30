@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"math"
 )
 
 // Effects control: what commands change, and what state shows. All under
@@ -45,6 +46,46 @@ func (e *Engine) runFxLocked(i int, buf []float64) {
 		log.Printf("DJ: FX %s: non-finite output, bypassed", fxTargetNames[i])
 		e.notify()
 	}
+}
+
+// fxGlobalStepLocked moves the "All FX" level one frame toward its target,
+// at the crossfade speed (a scene change's fade time), so switching every
+// effect on or off is a gradual dry/wet move rather than a jump. snap: no
+// audio is being made, so jump straight there.
+func (e *Engine) fxGlobalStepLocked(snap bool) {
+	t := 0.0
+	if e.fxOn {
+		t = 1
+	}
+	if snap {
+		e.fxMix = t
+	} else if e.fxMix != t {
+		step := 1 / float64(max(1, secondsToFrames(e.fadeSeconds)))
+		if t > e.fxMix {
+			e.fxMix = math.Min(t, e.fxMix+step)
+		} else {
+			e.fxMix = math.Max(t, e.fxMix-step)
+		}
+	}
+	for _, c := range e.fx {
+		c.global = e.fxMix
+	}
+}
+
+// SetFxGlobal is the "All FX" switch: every target (both decks, the music
+// bus and the soundboard) fades to dry or back over the crossfade time.
+// Each target keeps its own on/off and settings.
+func (e *Engine) SetFxGlobal(on bool) {
+	e.mu.Lock()
+	e.fxOn = on
+	e.mu.Unlock()
+	e.notify()
+}
+
+func (e *Engine) FxGlobal() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.fxOn
 }
 
 func (e *Engine) fxTailingLocked() bool {

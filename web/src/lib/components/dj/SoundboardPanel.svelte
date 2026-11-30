@@ -16,11 +16,12 @@
   import { djCmd } from '$lib/dj/control';
   import { addToast } from '$lib/stores/toast';
   import { djLibraryVersion } from '$lib/stores/dj';
-  import type { DjState, SfxGroupPlan, SfxPad, SfxTab } from '$lib/types';
+  import type { DjState, SfxGroupPlan, SfxPad, SfxTab, FxPreset, FxTarget } from '$lib/types';
   import PadEditor from './PadEditor.svelte';
   import Modal from '$lib/components/ui/Modal.svelte';
   import ConflictPrompt from './ConflictPrompt.svelte';
   import Fader from './Fader.svelte';
+  import FxSlot from './FxSlot.svelte';
   import { fmtMs } from './format';
   import { isAudioName, AUDIO_EXTS, fromFileList, type PickedFile } from './library';
   import { fuzzyFilter } from '$lib/dj/fuzzy';
@@ -29,12 +30,18 @@
     st,
     live,
     big = false,
+    fxPresets = [],
+    onfxedit,
   }: {
     st: DjState | null;
     /** WebSocket up: commands can be sent. */
     live: boolean;
     /** Performance mode: larger pads. */
     big?: boolean;
+    /** Effects presets, for the soundboard's (SFX bus) effect controls. */
+    fxPresets?: FxPreset[];
+    /** Open the FX rack on the SFX bus. */
+    onfxedit?: (t: FxTarget) => void;
   } = $props();
 
   let tabs = $state<SfxTab[]>([]);
@@ -496,6 +503,11 @@
     </div>
   </header>
 
+  <!-- Effects on every pad (the SFX bus): same controls as a deck's. -->
+  {#if st?.fx}
+    <div class="sbfx"><FxSlot {st} {live} presets={fxPresets} target="sfx" onedit={onfxedit} /></div>
+  {/if}
+
   <!-- Search and tabs share a row when there's room (wraps when narrow), so
        the pads start higher on short screens such as landscape tablets. -->
   <div class="nav">
@@ -716,6 +728,10 @@
   .pad.hasimg .pad-meta { color: rgba(255, 255, 255, 0.8); }
   .pad.hasimg { color: #fff; }
   .pad.hasimg .pad-label { text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
+  .sbfx { padding: 4px 0 2px; border-bottom: 1px solid var(--border-color); }
+  .sbfx :global(.pick) { flex-basis: 118px; min-width: 90px; }
+  .sbfx :global(.lbl) { display: none; } /* narrow pane: the fader's tooltip says Wet */
+  .sbfx :global(.wet) { min-width: 90px; }
   .bar { position: absolute !important; left: 0; bottom: 0; height: 4px; background: var(--pad-color); transition: width 0.1s linear; }
   .pad-move { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; z-index: 2; }
   .pad-move .icon-btn { width: 36px; height: 36px; background: var(--surface-raised); border: 1px solid var(--border-strong); border-radius: var(--radius); }

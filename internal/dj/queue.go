@@ -597,6 +597,8 @@ type State struct {
 
 	// Effects per target, in fxTargetNames order.
 	Fx []FxTargetState `json:"fx"`
+	// FxOn: the "All FX" switch (fades over FadeSeconds).
+	FxOn bool `json:"fxOn"`
 
 	// Single-transport view of the above, for the pre-v3 page.
 	Playing     bool        `json:"playing"`
@@ -646,6 +648,7 @@ func (e *Engine) State() State {
 		Sfx:         e.sfxStateLocked(),
 		SfxGain:     e.sfxGain,
 		Fx:          e.fxStateLocked(),
+		FxOn:        e.fxOn,
 		UpNext:      []TrackInfo{},
 	}
 	for i, d := range e.decks {

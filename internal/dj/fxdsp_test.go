@@ -518,6 +518,71 @@ func TestEngineStopAllWhilePlayingLeavesNoTail(t *testing.T) {
 	}
 }
 
+// The "All FX" switch fades every target to dry over the crossfade time,
+// and back, without touching each target's own settings.
+func TestEngineFxGlobalFadesOverCrossfadeTime(t *testing.T) {
+	e, out, enc := newTestEngine() // fadeSeconds 1 = 50 frames
+	b, _ := constItem("b", 0, 0, 0)
+	b.open = func() (Source, error) { return newTone(2000, 60), nil }
+	if err := e.openOnDeck(1, &b); err != nil {
+		t.Fatal(err)
+	}
+	e.SetCrossfader(1)
+	_ = e.PlayDeck(1)
+	rms := func() float64 {
+		f := enc.frames[len(enc.frames)-1]
+		s := 0.0
+		for _, v := range f {
+			s += float64(v) * float64(v)
+		}
+		return math.Sqrt(s / float64(len(f)))
+	}
+	frames(e, out, 30)
+	dry := rms()
+	muffled := DefaultFxParams()
+	muffled.LowPass = FxFilter{Enabled: true, Hz: 400, Slope: 24}
+	_ = e.SetFxPreset("deckB", 1, "Muffled", muffled)
+	frames(e, out, 40)
+	wet := rms()
+	if wet > dry/20 {
+		t.Fatalf("low-pass 400 on a 2 kHz tone: %.0f vs dry %.0f", wet, dry)
+	}
+	// The move is spread over the fade (50 frames): no single frame jumps
+	// most of the way, and plenty of frames sit in between.
+	sweep := func(name string) {
+		t.Helper()
+		prev := rms()
+		between, maxJump := 0, 0.0
+		for k := 0; k < 70; k++ {
+			frames(e, out, 1)
+			v := rms()
+			maxJump = math.Max(maxJump, math.Abs(v-prev))
+			if v > wet*3 && v < dry*0.97 {
+				between++
+			}
+			prev = v
+		}
+		t.Logf("%s: %d frames between wet and dry, largest per-frame change %.0f of %.0f", name, between, maxJump, dry)
+		if between < 8 || maxJump > dry*0.3 {
+			t.Fatalf("%s is not gradual", name)
+		}
+	}
+	e.SetFxGlobal(false)
+	sweep("fade to dry")
+	if v := rms(); math.Abs(v-dry) > dry*0.01 {
+		t.Fatalf("FX off: want the dry level %.0f, got %.0f", dry, v)
+	}
+	st := e.State()
+	if st.FxOn || !st.Fx[fxDeckB].Enabled || st.Fx[fxDeckB].PresetName != "Muffled" {
+		t.Fatalf("global off must keep target settings: fxOn=%v deckB=%+v", st.FxOn, st.Fx[fxDeckB])
+	}
+	e.SetFxGlobal(true)
+	sweep("fade to wet")
+	if v := rms(); v > dry/20 {
+		t.Fatalf("FX back on: %.0f, want the muffled level", v)
+	}
+}
+
 // Deck A's effect doesn't touch Deck B or the soundboard.
 func TestEngineFxTargetsAreIndependent(t *testing.T) {
 	e, out, enc := newTestEngine()

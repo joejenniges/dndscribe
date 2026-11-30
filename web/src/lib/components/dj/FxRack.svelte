@@ -375,7 +375,6 @@
     .presets { grid-column: 1 / -1; }
     .presets ul { flex-direction: row; flex-wrap: wrap; }
     .presets li { flex: 0 0 auto; }
-    .presets p { display: none; }
     .eq { grid-row: span 2; }
   }
   @container (max-width: 520px) {
