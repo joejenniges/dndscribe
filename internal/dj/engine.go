@@ -86,10 +86,6 @@ type Engine struct {
 
 	// Effects chains per target (fx.go): deckA, deckB, music, sfx.
 	fx [fxTargetCount]*fxChain
-	// "All FX" switch (fx_control.go): fxOn is the target, fxMix the
-	// level now, ramping over fadeSeconds.
-	fxOn  bool
-	fxMix float64
 
 	// Hotcue and goto definitions per track id (cues.go).
 	cues      map[int64]*db.DJTrackCues
@@ -197,8 +193,6 @@ func NewEngine(ffmpegPath, musicDir string, out Output, enc Encoder, volume, fad
 		fadeSeconds: fadeSeconds,
 		sfxGain:     1,
 		autoDJ:      true,
-		fxOn:        true,
-		fxMix:       1,
 		notifyCh:    make(chan struct{}, 1),
 		cues:        map[int64]*db.DJTrackCues{},
 	}
@@ -285,6 +279,7 @@ func (e *Engine) tick(buf []byte) {
 			}
 		}
 		e.idleGlideLocked()
+		e.fxFadesStepLocked()
 		return
 	}
 
@@ -353,7 +348,7 @@ func (e *Engine) idleGlideLocked() {
 func (e *Engine) mixFrameLocked() ([]int16, bool) {
 	musicOn := e.decks[0].sounding() || e.decks[1].sounding()
 	if !musicOn && len(e.sfx) == 0 && !e.fxTailingLocked() {
-		e.fxGlobalStepLocked(true)
+		e.fxFadesStepLocked()
 		e.idleGlideLocked()
 		return nil, false
 	}
@@ -395,13 +390,13 @@ func (e *Engine) mixFrameLocked() ([]int16, bool) {
 	tailing := e.fxTailingLocked()
 
 	if !contributed && !fxOn && !tailing && !e.decks[0].sounding() && !e.decks[1].sounding() && len(e.sfx) == 0 {
-		e.fxGlobalStepLocked(true)
+		e.fxFadesStepLocked()
 		e.xfade = x1
 		e.finishAutoLocked()
 		return nil, false
 	}
 
-	e.fxGlobalStepLocked(false)
+	e.fxFadesStepLocked()
 	// Deck FX, then meter the deck as it reaches the crossfader.
 	for i, d := range e.decks {
 		e.runFxLocked(i, bus[i][:])

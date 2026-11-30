@@ -4,21 +4,44 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"math"
+	"time"
 )
 
 // Effects control: what commands change, and what state shows. All under
 // e.mu, like every other engine control; the mixer reads the same fields.
+//
+// Switching a target on or off fades: its strength (the chain's amount)
+// moves from where it is to the user's wet (on) or to 0 (off) over the
+// crossfade time (fadeSeconds, the scene / Auto DJ fade), and only then
+// does an "off" target stop processing. The move is stepped per mixed
+// frame, so it tracks the audio; the snapshot carries the move's start and
+// length (FxFade) so every client animates the Wet slider itself, the same
+// way the crossfader's automated moves are shown, without per-frame
+// broadcasts.
+
+// FxFade is a target's strength moving between values, for the UI.
+type FxFade struct {
+	From       float64 `json:"from"`
+	To         float64 `json:"to"`
+	StartedAt  int64   `json:"startedAt"` // unix ms
+	DurationMs int64   `json:"durationMs"`
+}
 
 // FxTargetState is one target in the dj_state snapshot. Params are sent so
 // every client can draw the EQ curve locally; nothing per-sample is sent.
 type FxTargetState struct {
-	Target     string   `json:"target"`
-	PresetID   *int64   `json:"presetId"`
-	PresetName string   `json:"presetName"`
-	Enabled    bool     `json:"enabled"`
-	Wet        float64  `json:"wet"`
-	Params     FxParams `json:"params"`
+	Target     string `json:"target"`
+	PresetID   *int64 `json:"presetId"`
+	PresetName string `json:"presetName"`
+	// Enabled: the switch (where a fade is heading).
+	Enabled bool `json:"enabled"`
+	// Wet: the user's strength setting, what "on" fades up to.
+	Wet float64 `json:"wet"`
+	// Mix: the strength applied right now (0 when off).
+	Mix float64 `json:"mix"`
+	// Fade: an on/off move in progress, nil = none.
+	Fade   *FxFade  `json:"fade"`
+	Params FxParams `json:"params"`
 	// Modified: params differ from the preset's saved ones (unsaved tweak).
 	Modified bool `json:"modified"`
 	// Error: the last processing fault, or a preset that couldn't be
@@ -26,13 +49,28 @@ type FxTargetState struct {
 	Error string `json:"error,omitempty"`
 }
 
+// fxFade is the engine side of FxFade.
+type fxFade struct {
+	from, to    float64
+	pos, frames int
+	startedAt   time.Time
+}
+
 func (e *Engine) fxStateLocked() []FxTargetState {
 	out := make([]FxTargetState, 0, fxTargetCount)
 	for i, c := range e.fx {
-		out = append(out, FxTargetState{
+		mix := 0.0
+		if c.on {
+			mix = c.amount
+		}
+		s := FxTargetState{
 			Target: fxTargetNames[i], PresetID: c.presetID, PresetName: c.presetName,
-			Enabled: c.on, Wet: c.amount, Params: c.p, Modified: c.modified(), Error: c.err,
-		})
+			Enabled: c.want, Wet: c.userWet, Mix: mix, Params: c.p, Modified: c.modified(), Error: c.err,
+		}
+		if f := c.fade; f != nil {
+			s.Fade = &FxFade{From: f.from, To: f.to, StartedAt: f.startedAt.UnixMilli(), DurationMs: int64(f.frames) * FrameMs}
+		}
+		out = append(out, s)
 	}
 	return out
 }
@@ -41,51 +79,65 @@ func (e *Engine) fxStateLocked() []FxTargetState {
 func (e *Engine) runFxLocked(i int, buf []float64) {
 	c := e.fx[i]
 	if !c.process(buf) {
-		c.on = false
+		c.on, c.want, c.fade = false, false, nil
 		c.err = "Effects were switched off after an invalid value; the dry sound continued"
 		log.Printf("DJ: FX %s: non-finite output, bypassed", fxTargetNames[i])
 		e.notify()
 	}
 }
 
-// fxGlobalStepLocked moves the "All FX" level one frame toward its target,
-// at the crossfade speed (a scene change's fade time), so switching every
-// effect on or off is a gradual dry/wet move rather than a jump. snap: no
-// audio is being made, so jump straight there.
-func (e *Engine) fxGlobalStepLocked(snap bool) {
-	t := 0.0
-	if e.fxOn {
-		t = 1
-	}
-	if snap {
-		e.fxMix = t
-	} else if e.fxMix != t {
-		step := 1 / float64(max(1, secondsToFrames(e.fadeSeconds)))
-		if t > e.fxMix {
-			e.fxMix = math.Min(t, e.fxMix+step)
-		} else {
-			e.fxMix = math.Max(t, e.fxMix-step)
-		}
-	}
+// fxFadesStepLocked advances every on/off fade by one frame. Called once
+// per mixed frame, and once per 20 ms tick while nothing is mixed, so a
+// fade keeps real time (and the slider on screen stays truthful) either way.
+func (e *Engine) fxFadesStepLocked() {
 	for _, c := range e.fx {
-		c.global = e.fxMix
+		f := c.fade
+		if f == nil {
+			continue
+		}
+		f.pos++
+		p := float64(f.pos) / float64(max(1, f.frames))
+		if p >= 1 {
+			c.amount = f.to
+			c.fade = nil
+			if !c.want {
+				c.on = false
+			}
+			e.notify()
+			continue
+		}
+		c.amount = f.from + (f.to-f.from)*p
 	}
 }
 
-// SetFxGlobal is the "All FX" switch: every target (both decks, the music
-// bus and the soundboard) fades to dry or back over the crossfade time.
-// Each target keeps its own on/off and settings.
-func (e *Engine) SetFxGlobal(on bool) {
-	e.mu.Lock()
-	e.fxOn = on
-	e.mu.Unlock()
-	e.notify()
+// fadeToLocked starts moving c's strength to `to` over the crossfade time.
+func (e *Engine) fadeToLocked(c *fxChain, to float64) {
+	frames := secondsToFrames(e.fadeSeconds)
+	if frames <= 0 || c.amount == to {
+		c.amount, c.fade = to, nil
+		if !c.want {
+			c.on = false
+		}
+		return
+	}
+	c.fade = &fxFade{from: c.amount, to: to, frames: frames, startedAt: time.Now()}
 }
 
-func (e *Engine) FxGlobal() bool {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.fxOn
+// setEnabledLocked switches a target on (fade 0 -> its wet) or off (fade
+// to 0, then stop processing). Switching mid-fade reverses from where it is.
+func (e *Engine) setEnabledLocked(c *fxChain, on bool) {
+	if on == c.want {
+		return // already there or on its way
+	}
+	c.want = on
+	if on {
+		if !c.on {
+			c.on, c.amount = true, 0
+		}
+		e.fadeToLocked(c, c.userWet)
+	} else {
+		e.fadeToLocked(c, 0)
+	}
 }
 
 func (e *Engine) fxTailingLocked() bool {
@@ -120,15 +172,16 @@ func (e *Engine) fxChange(target string, f func(c *fxChain) error) error {
 	return nil
 }
 
-// SetFxPreset loads a preset onto a target and turns the target on.
-// Playback continues; the chain glides to the new values.
+// SetFxPreset loads a preset onto a target. A target that was off is
+// switched on (fading in). Playback continues; the chain glides to the new
+// values.
 func (e *Engine) SetFxPreset(target string, id int64, name string, p FxParams) error {
 	return e.fxChange(target, func(c *fxChain) error {
 		c.presetID = &id
 		c.presetName = name
 		c.preset = p
 		c.p = p
-		c.on = true
+		e.setEnabledLocked(c, true)
 		return nil
 	})
 }
@@ -142,15 +195,44 @@ func (e *Engine) AdoptFxPreset(target string, id int64, name string, p FxParams)
 	})
 }
 
+// SetFxEnabled is a target's on/off switch; it fades (see top of file).
 func (e *Engine) SetFxEnabled(target string, on bool) error {
-	return e.fxChange(target, func(c *fxChain) error { c.on = on; return nil })
+	return e.fxChange(target, func(c *fxChain) error {
+		e.setEnabledLocked(c, on)
+		return nil
+	})
 }
 
+// fxAllTargets: what "All on / All off" switches. The music bus is left
+// alone: it's set up per scene, not something to flip with the decks.
+var fxAllTargets = []int{fxDeckA, fxDeckB, fxSfx}
+
+// SetFxAll switches both decks and the soundboard on or off together, each
+// fading like its own switch.
+func (e *Engine) SetFxAll(on bool) {
+	e.mu.Lock()
+	for _, i := range fxAllTargets {
+		c := e.fx[i]
+		e.setEnabledLocked(c, on)
+		c.err = ""
+	}
+	e.mu.Unlock()
+	e.notify()
+}
+
+// SetFxWet sets a target's strength directly (the Wet fader): it cancels
+// any on/off fade, and moving it on a target that's off switches it on at
+// that strength, since the slider showed 0 for "off".
 func (e *Engine) SetFxWet(target string, wet float64) error {
 	if wet != wet { // NaN
 		return errNonFinite
 	}
-	return e.fxChange(target, func(c *fxChain) error { c.amount = clamp01(wet); return nil })
+	return e.fxChange(target, func(c *fxChain) error {
+		w := clamp01(wet)
+		c.userWet, c.amount, c.fade = w, w, nil
+		c.want, c.on = true, true
+		return nil
+	})
 }
 
 // SetFxParams applies {path: value} edits to a target's live params.
@@ -228,8 +310,8 @@ type FxAssignment struct {
 	PresetID   *int64
 	PresetName string
 	Preset     FxParams // the preset's saved params (to know "modified")
-	Enabled    bool
-	Wet        float64
+	Enabled    bool     // the switch (a fade's destination)
+	Wet        float64  // the user's strength setting
 	Params     FxParams
 	Err        string
 }
@@ -240,13 +322,13 @@ func (e *Engine) FxAssignments() []FxAssignment {
 	out := make([]FxAssignment, 0, fxTargetCount)
 	for i, c := range e.fx {
 		out = append(out, FxAssignment{Target: fxTargetNames[i], PresetID: c.presetID, PresetName: c.presetName,
-			Preset: c.preset, Enabled: c.on, Wet: c.amount, Params: c.p})
+			Preset: c.preset, Enabled: c.want, Wet: c.userWet, Params: c.p})
 	}
 	return out
 }
 
 // RestoreFx applies saved assignments at startup (the mixer is silent then,
-// so no smoothing is needed, but the chains glide anyway).
+// so targets start where their switch says, without a fade).
 func (e *Engine) RestoreFx(as []FxAssignment) {
 	e.mu.Lock()
 	for _, a := range as {
@@ -256,7 +338,12 @@ func (e *Engine) RestoreFx(as []FxAssignment) {
 		}
 		c := e.fx[i]
 		c.presetID, c.presetName, c.preset = a.PresetID, a.PresetName, a.Preset
-		c.on, c.amount, c.p, c.err = a.Enabled, clamp01(a.Wet), a.Params, a.Err
+		c.p, c.err = a.Params, a.Err
+		c.want, c.on, c.userWet, c.fade = a.Enabled, a.Enabled, clamp01(a.Wet), nil
+		c.amount = 0
+		if a.Enabled {
+			c.amount = c.userWet
+		}
 	}
 	e.mu.Unlock()
 	e.notify()

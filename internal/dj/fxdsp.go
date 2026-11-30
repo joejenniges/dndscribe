@@ -349,17 +349,20 @@ func (r *reverb) tick(in float64) (float64, float64) {
 // ---- Chain ----
 
 type fxChain struct {
-	// Control (set by commands).
-	p          FxParams
-	on         bool
+	// Control (set by commands; fx_control.go).
+	p FxParams
+	// on: processing. want: the switch. An off switch fades amount to 0
+	// before on goes false (fx_control.go).
+	on, want bool
+	// amount: strength applied now, 0..1. userWet: the Wet setting, what
+	// switching on fades up to. fade: an on/off move in progress.
 	amount     float64
+	userWet    float64
+	fade       *fxFade
 	presetID   *int64
 	presetName string
 	preset     FxParams // the preset's saved params, for "modified"
 	err        string   // last fault, shown in state
-	// global: the "All FX" master level, 0..1, set by the engine each
-	// frame as it ramps over the crossfade time (fx_control.go).
-	global float64
 
 	// DSP state.
 	hp, lp      fxFilterState
@@ -382,7 +385,7 @@ type fxChain struct {
 }
 
 func newFxChain() *fxChain {
-	c := &fxChain{p: DefaultFxParams(), amount: 1, global: 1, rev: newReverb(), dry: 1, transparent: true}
+	c := &fxChain{p: DefaultFxParams(), amount: 1, userWet: 1, rev: newReverb(), dry: 1, transparent: true}
 	c.preset = c.p
 	c.hp.kind, c.lp.kind = svfHP, svfLP
 	c.hp.slope, c.lp.slope = 12, 12
@@ -436,7 +439,7 @@ func (c *fxChain) level() float64 {
 	if !c.on {
 		return 0
 	}
-	return c.amount * c.global
+	return c.amount
 }
 
 // step glides every smoothed value one sub-block toward its target and
@@ -507,12 +510,12 @@ func (c *fxChain) step() bool {
 
 	// Reverb: bypass closes the send and lets the tail ring out at its
 	// current level; the dry path returns to unity.
-	// The global switch fades the reverb's mix with everything else (so the
-	// tail fades too); once fully off the send closes.
-	rOn := c.on && c.p.Reverb.Enabled && c.global > 0
+	// An on/off fade moves amount, so the reverb's mix (and its tail) fades
+	// with everything else; once the target is off the send closes.
+	rOn := c.on && c.p.Reverb.Enabled
 	sendT, dryT := 0.0, 1.0
 	if rOn {
-		rw := c.p.Reverb.Wet * c.amount * c.global
+		rw := c.p.Reverb.Wet * c.amount
 		sendT = 1
 		dryT = math.Cos(rw * math.Pi / 2)
 		glide(&c.wet, math.Sin(rw*math.Pi/2), fxA, 1e-5)

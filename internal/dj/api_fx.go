@@ -28,7 +28,8 @@ import (
 //
 // WS: fx.preset {target, presetId}, fx.enable {target, on},
 // fx.wet {target, value}, fx.param {target, set: {path: value}},
-// fx.reset {target}, fx.global {on} (the "All FX" switch, no target).
+// fx.reset {target}, fx.all {on} (both decks and the soundboard at once,
+// no target).
 
 func (h *Handler) registerFx() {
 	m := h.mux
@@ -200,18 +201,12 @@ func (h *Handler) runFx(ctx context.Context, c wsCommand) error {
 		}
 	}
 	e := h.engine
-	if c.Cmd == "fx.global" {
+	if c.Cmd == "fx.all" {
 		if a.On == nil {
-			return errors.New("fx.global needs on")
+			return errors.New("fx.all needs on")
 		}
-		e.SetFxGlobal(*a.On)
-		go func(on bool) {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			if err := db.SetSetting(ctx, db.SettingDJFxOn, on); err != nil {
-				log.Printf("DJ: save FX switch: %v", err)
-			}
-		}(*a.On)
+		e.SetFxAll(*a.On)
+		h.saveFxSoon()
 		return nil
 	}
 	if a.Target == "" {
@@ -345,10 +340,5 @@ func (h *Handler) LoadFx(ctx context.Context) error {
 		as = append(as, a)
 	}
 	h.engine.RestoreFx(as)
-	on := true
-	if _, err := db.GetSetting(ctx, db.SettingDJFxOn, &on); err != nil {
-		log.Printf("DJ: read FX switch: %v", err)
-	}
-	h.engine.SetFxGlobal(on)
 	return nil
 }

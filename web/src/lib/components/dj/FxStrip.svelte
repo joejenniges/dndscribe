@@ -1,11 +1,10 @@
 <script lang="ts">
-  // Quick effects controls under the decks: the "All FX" switch, the button
-  // that opens the FX rack, and one FxSlot per deck (bypass, preset, wet).
+  // Quick effects controls under the decks: All on / All off, the button
+  // that opens the FX rack, and one FxSlot per deck (switch, preset, wet).
   // The soundboard's slot lives in the soundboard panel.
   //
-  // All FX fades every target (both decks, the music bus and the
-  // soundboard) to dry or back over the crossfade time; each target keeps
-  // its own settings.
+  // All on / All off flip the switches of both decks and the soundboard
+  // (not the music bus); each fades like its own switch.
   //
   // chips: Performance mode (tablet). Presets are big tap targets and "Edit"
   // opens the rack in a dialog.
@@ -34,7 +33,9 @@
   } = $props();
 
   const busOn = $derived(!!st?.fx?.some((f) => f.enabled && f.target === 'music'));
-  const allOn = $derived(st?.fxOn !== false);
+  const three = $derived(st?.fx?.filter((f) => f.target !== 'music') ?? []);
+  const allOn = $derived(three.length > 0 && three.every((f) => f.enabled));
+  const allOff = $derived(three.length > 0 && three.every((f) => !f.enabled));
   const fade = $derived(st ? `${Math.round(st.fadeSeconds * 10) / 10} s` : 'the crossfade time');
 
   function openRack(t?: FxTarget) {
@@ -44,7 +45,7 @@
   }
   async function setAll(on: boolean) {
     try {
-      await djCmd('fx.global', { on });
+      await djCmd('fx.all', { on });
     } catch (e) {
       addToast((e as Error).message, 'error');
     }
@@ -53,10 +54,13 @@
 
 <div class="fxs" class:chips role="group" aria-label="Effects">
   <div class="lead">
-    <button class="all" role="switch" aria-checked={allOn} disabled={!live || !st} onclick={() => setAll(!allOn)}
-      title="All FX: fades every effect (both decks, the music bus and the soundboard) {allOn ? 'out to dry' : 'back in'} over the crossfade time ({fade}). Each one keeps its settings.">
-      <span class="track"><span></span></span><span class="txt">All FX</span>
-    </button>
+    <div class="all" role="group" aria-label="All effects: both decks and the soundboard">
+      <span class="txt">All FX</span>
+      <button class:on={allOn} disabled={!live || !st} onclick={() => setAll(true)} aria-pressed={allOn}
+        title="Switch on the effects on both decks and the soundboard, each fading in over the crossfade time ({fade})">On</button>
+      <button class:on={allOff} disabled={!live || !st} onclick={() => setAll(false)} aria-pressed={allOff}
+        title="Switch off the effects on both decks and the soundboard, each fading out over the crossfade time ({fade})">Off</button>
+    </div>
     {#if !chips}
       <button class="btn btn-sm rack-btn" class:active={rackOpen} aria-expanded={rackOpen} onclick={() => openRack()}
         title="Open the FX rack: EQ, filters, reverb, presets, and the music and SFX buses">
@@ -78,20 +82,25 @@
     background: var(--surface); border: 1px solid var(--border-color); border-radius: var(--radius);
   }
   .fxs > :global(.slot) { padding-left: 10px; border-left: 1px solid var(--border-color); }
+  /* Room for the Wet faders at 1920: the label is in the tooltip. */
+  .fxs:not(.chips) > :global(.slot .lbl) { display: none; }
+  .fxs:not(.chips) > :global(.slot .pick) { flex-basis: 136px; }
+  .fxs:not(.chips) > :global(.slot .wet) { min-width: 120px; }
   .lead { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
   .all {
-    display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 8px 0 4px;
-    border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--surface-raised);
-    color: var(--text-2); font-size: 12.5px; font-weight: 700; white-space: nowrap;
+    display: inline-flex; align-items: center; gap: 3px; padding: 3px 3px 3px 8px;
+    border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--surface-sunken);
+    white-space: nowrap;
   }
-  .all .track { position: relative; width: 32px; height: 18px; border-radius: 99px; background: var(--border-strong); flex-shrink: 0; }
-  .all .track span { position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
-  .all[aria-checked='true'] { color: var(--text); }
-  .all[aria-checked='true'] .track { background: var(--primary); }
-  .all[aria-checked='true'] .track span { transform: translateX(14px); background: var(--on-primary); }
-  .all[aria-checked='false'] { border-color: var(--warning, #f5b041); }
-  .all:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-  .all:disabled { opacity: 0.5; }
+  .all .txt { font-size: 11.5px; font-weight: 700; color: var(--text-3); margin-right: 2px; }
+  .all button {
+    min-height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none;
+    color: var(--text-2); font-size: 12.5px; font-weight: 700;
+  }
+  .all button:hover:not(:disabled) { background: var(--surface-raised); color: var(--text); }
+  .all button.on { background: var(--primary-soft); color: var(--text); box-shadow: inset 0 0 0 1px var(--primary-line); }
+  .all button:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+  .all button:disabled { opacity: 0.5; }
   .rack-btn { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; position: relative; }
   .rack-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
   .bus-on { width: 6px; height: 6px; border-radius: 50%; background: var(--success, #3ecf8e); }
@@ -106,6 +115,6 @@
   /* Performance mode: All FX on top, one row per deck. */
   .chips { flex-direction: column; align-items: stretch; gap: 8px; padding: 8px 10px; }
   .chips .lead { justify-content: flex-start; }
-  .chips .all { min-height: 44px; padding: 0 12px 0 8px; font-size: 14px; }
+  .chips .all button { min-height: 40px; padding: 0 16px; font-size: 14px; }
   .chips > :global(.slot) { border-left: 0; padding-left: 0; }
 </style>

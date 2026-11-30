@@ -298,8 +298,6 @@ export interface DjState {
   sfxGain: number;
   /** Effects per target: deckA, deckB, music, sfx (in that order). */
   fx: FxTargetState[];
-  /** "All FX" switch: off fades every target to dry over fadeSeconds. */
-  fxOn: boolean;
 
   // Single-transport view for older UI.
   playing: boolean;
@@ -351,13 +349,28 @@ export interface FxParams {
   outputDb: number;
 }
 
+/** A target's strength moving on/off over the crossfade time. */
+export interface FxFade {
+  from: number;
+  to: number;
+  /** Server unix ms. */
+  startedAt: number;
+  durationMs: number;
+}
+
 export interface FxTargetState {
   target: FxTarget;
   presetId: number | null;
   presetName: string;
+  /** The switch (where a fade is heading). */
   enabled: boolean;
-  /** Strength 0..1: scales the whole preset (0 = clean). */
+  /** Strength setting 0..1 (scales the whole preset; 0 = clean): what
+   *  switching on fades up to. */
   wet: number;
+  /** Strength applied now (0 when off). */
+  mix: number;
+  /** On/off fade in progress. */
+  fade: FxFade | null;
   params: FxParams;
   /** Params differ from the preset's saved ones. */
   modified: boolean;

@@ -518,9 +518,10 @@ func TestEngineStopAllWhilePlayingLeavesNoTail(t *testing.T) {
 	}
 }
 
-// The "All FX" switch fades every target to dry over the crossfade time,
-// and back, without touching each target's own settings.
-func TestEngineFxGlobalFadesOverCrossfadeTime(t *testing.T) {
+// Switching a target off fades its strength to 0 over the crossfade time
+// (and the target stops processing at the end); on fades back up to its
+// Wet. The state shows the move so clients can animate the slider.
+func TestEngineFxToggleFadesOverCrossfadeTime(t *testing.T) {
 	e, out, enc := newTestEngine() // fadeSeconds 1 = 50 frames
 	b, _ := constItem("b", 0, 0, 0)
 	b.open = func() (Source, error) { return newTone(2000, 60), nil }
@@ -541,14 +542,15 @@ func TestEngineFxGlobalFadesOverCrossfadeTime(t *testing.T) {
 	dry := rms()
 	muffled := DefaultFxParams()
 	muffled.LowPass = FxFilter{Enabled: true, Hz: 400, Slope: 24}
-	_ = e.SetFxPreset("deckB", 1, "Muffled", muffled)
-	frames(e, out, 40)
+	_ = e.SetFxPreset("deckB", 1, "Muffled", muffled) // off -> on: fades in
+	if st := e.State().Fx[fxDeckB]; st.Fade == nil || st.Fade.To != 1 || st.Fade.DurationMs != 1000 {
+		t.Fatalf("choosing a preset on an off target should fade it in: %+v", st.Fade)
+	}
+	frames(e, out, 70)
 	wet := rms()
 	if wet > dry/20 {
 		t.Fatalf("low-pass 400 on a 2 kHz tone: %.0f vs dry %.0f", wet, dry)
 	}
-	// The move is spread over the fade (50 frames): no single frame jumps
-	// most of the way, and plenty of frames sit in between.
 	sweep := func(name string) {
 		t.Helper()
 		prev := rms()
@@ -567,19 +569,52 @@ func TestEngineFxGlobalFadesOverCrossfadeTime(t *testing.T) {
 			t.Fatalf("%s is not gradual", name)
 		}
 	}
-	e.SetFxGlobal(false)
-	sweep("fade to dry")
+	_ = e.SetFxEnabled("deckB", false)
+	st := e.State().Fx[fxDeckB]
+	if st.Enabled || st.Fade == nil || st.Fade.From != 1 || st.Fade.To != 0 {
+		t.Fatalf("switching off should report the switch off and a fade 1 -> 0: %+v", st)
+	}
+	sweep("switch off")
+	st = e.State().Fx[fxDeckB]
+	if st.Fade != nil || st.Mix != 0 || st.Wet != 1 || e.fx[fxDeckB].on {
+		t.Fatalf("after the fade: off, mix 0, wet kept: %+v", st)
+	}
 	if v := rms(); math.Abs(v-dry) > dry*0.01 {
-		t.Fatalf("FX off: want the dry level %.0f, got %.0f", dry, v)
+		t.Fatalf("off: want the dry level %.0f, got %.0f", dry, v)
 	}
-	st := e.State()
-	if st.FxOn || !st.Fx[fxDeckB].Enabled || st.Fx[fxDeckB].PresetName != "Muffled" {
-		t.Fatalf("global off must keep target settings: fxOn=%v deckB=%+v", st.FxOn, st.Fx[fxDeckB])
+	_ = e.SetFxWet("deckB", 0.8) // on at 0.8 straight away (a fader move)
+	_ = e.SetFxEnabled("deckB", false)
+	frames(e, out, 60)
+	_ = e.SetFxEnabled("deckB", true)
+	if st := e.State().Fx[fxDeckB]; st.Fade == nil || st.Fade.From != 0 || math.Abs(st.Fade.To-0.8) > 1e-9 {
+		t.Fatalf("switching on should fade 0 -> the saved wet 0.8: %+v", st.Fade)
 	}
-	e.SetFxGlobal(true)
-	sweep("fade to wet")
-	if v := rms(); v > dry/20 {
-		t.Fatalf("FX back on: %.0f, want the muffled level", v)
+	sweep("switch on")
+	if st := e.State().Fx[fxDeckB]; st.Mix != 0.8 || st.Fade != nil {
+		t.Fatalf("after fading on: mix %.2f, fade %+v", st.Mix, st.Fade)
+	}
+
+	// All off / All on: both decks and the soundboard, not the music bus.
+	_ = e.SetFxPreset("music", 2, "Muffled", muffled)
+	_ = e.SetFxPreset("sfx", 2, "Muffled", muffled)
+	frames(e, out, 60)
+	e.SetFxAll(false)
+	st2 := e.State()
+	if st2.Fx[fxDeckA].Enabled || st2.Fx[fxDeckB].Enabled || st2.Fx[fxSfx].Enabled || !st2.Fx[fxMusic].Enabled {
+		t.Fatalf("All off: decks and soundboard off, music bus untouched: %+v", st2.Fx)
+	}
+	if st2.Fx[fxDeckB].Fade == nil || st2.Fx[fxSfx].Fade == nil {
+		t.Fatal("All off should fade each target")
+	}
+	frames(e, out, 10) // part way down
+	e.SetFxAll(true)
+	st2 = e.State()
+	if !st2.Fx[fxDeckA].Enabled || !st2.Fx[fxDeckB].Enabled || !st2.Fx[fxSfx].Enabled {
+		t.Fatalf("All on: %+v", st2.Fx)
+	}
+	// Reversing mid-fade continues from where it was, not from 0 or 1.
+	if f := st2.Fx[fxDeckB].Fade; f == nil || f.From <= 0 || f.From >= 0.8 {
+		t.Fatalf("reversal should start mid-way: %+v", f)
 	}
 }
 

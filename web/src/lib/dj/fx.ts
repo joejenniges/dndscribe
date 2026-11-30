@@ -13,7 +13,7 @@ export const FX_TARGETS: { id: FxTarget; label: string; short: string; color: st
 
 export const FX_TIPS = {
   wet: 'How strongly the preset applies: 0% is the clean sound, 100% the full preset. Filters ease in from the edge of the audio band, EQ and reverb scale with it.',
-  bypass: 'Off returns to the clean sound smoothly and keeps the settings. A reverb tail rings out instead of cutting.',
+  bypass: 'On / off fades the effect in or out over the crossfade time (watch the Wet slider). Settings are kept while off.',
 };
 
 // Must match the server's limits (fx.go).

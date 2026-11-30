@@ -7,6 +7,11 @@
   //
   // chips: Performance mode (tablet). Presets are big tap targets instead
   // of a menu.
+  //
+  // Switching on or off fades the strength over the crossfade time; the
+  // Wet slider shows that move (0 = off), animated here from the fade's
+  // start and length in the snapshot, like the crossfader's automated
+  // moves. Moving the slider cancels a fade and switches the target on.
   import type { DjState, FxPreset, FxTarget, FxTargetState } from '$lib/types';
   import { djCmd } from '$lib/dj/control';
   import { FX_TARGETS, FX_TIPS, pct } from '$lib/dj/fx';
@@ -31,8 +36,31 @@
 
   const meta = $derived(FX_TARGETS.find((t) => t.id === target)!);
   const f = $derived<FxTargetState | undefined>(st?.fx?.find((x) => x.target === target));
-  // "All FX" off: this target's settings are kept but it's faded out.
-  const allOff = $derived(st?.fxOn === false);
+
+  // Animate the slider through an on/off fade. Elapsed time = (server
+  // time of the snapshot - fade start) + (local time since it arrived), so
+  // clock differences between devices don't matter.
+  let now = $state(Date.now());
+  $effect(() => {
+    if (!f?.fade) return;
+    let raf = 0;
+    const tick = () => {
+      now = Date.now();
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  });
+  const shownWet = $derived.by(() => {
+    if (!f) return 0;
+    const fd = f.fade;
+    if (fd && st) {
+      const elapsed = st.at - fd.startedAt + (now - (st.receivedAt ?? now));
+      const p = Math.max(0, Math.min(1, elapsed / Math.max(1, fd.durationMs)));
+      return fd.from + (fd.to - fd.from) * p;
+    }
+    return f.enabled ? f.wet : 0;
+  });
 
   async function run(cmd: string, args: Record<string, unknown>) {
     try {
@@ -43,8 +71,7 @@
   }
 </script>
 
-<div class="slot" class:on={f?.enabled} class:chips class:all-off={allOff} style:--c={meta.color}
-  title={allOff ? 'All FX is off: this setting comes back when it is switched on' : undefined}>
+<div class="slot" class:on={f?.enabled} class:chips class:fading={!!f?.fade} style:--c={meta.color}>
   <span class="badge" aria-hidden="true">{meta.short}</span>
   {#if f}
     <button class="sw" role="switch" aria-checked={f.enabled} disabled={!live} onclick={() => run('fx.enable', { on: !f.enabled })}
@@ -72,7 +99,7 @@
     {/if}
     <div class="wet" title={FX_TIPS.wet}>
       <span class="tiny subtle lbl">Wet</span>
-      <Fader value={f.wet} cmd="fx.wet" args={(v) => ({ target, value: v })} label="{meta.label} effect strength"
+      <Fader value={shownWet} cmd="fx.wet" args={(v) => ({ target, value: v })} label="{meta.label} effect strength"
         disabled={!live} color={meta.color} format={pct} ticks={5} big={chips} />
     </div>
     {#if onedit}
@@ -96,8 +123,7 @@
     font: 800 12px/1 inherit; color: #111; background: var(--c); opacity: 0.55;
   }
   .slot.on .badge { opacity: 1; }
-  .all-off .badge { opacity: 0.35; }
-  .all-off .sw[aria-checked='true'] { background: color-mix(in srgb, var(--c) 40%, var(--border-strong)); }
+  .fading .badge { opacity: 0.8; }
   .sw {
     flex-shrink: 0; width: 38px; height: 22px; padding: 0; border: 0; border-radius: 99px;
     background: var(--border-strong); position: relative; cursor: pointer;
