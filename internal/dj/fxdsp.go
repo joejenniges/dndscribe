@@ -369,7 +369,13 @@ type fxChain struct {
 	transparent bool // nothing to do: output = input, stage states reset
 	flushLeft   int  // Stop all: frames left in the reverb-output fade
 	flushLen    int
-	scratch     [FrameLen]float64
+	// sendHold: frames the reverb send stays shut after Stop all. WHY: when
+	// the input stops, the high/low-pass filters ring on for a few frames
+	// at a few LSB; with the send open that residue re-arms a just-cleared
+	// reverb, which then rings at about -70 dBFS for its whole decay and
+	// keeps the bot "speaking" in Discord for seconds after Stop all.
+	sendHold int
+	scratch  [FrameLen]float64
 }
 
 func newFxChain() *fxChain {
@@ -395,6 +401,7 @@ func (c *fxChain) reset() {
 	c.rev.clear()
 	c.resetFilters()
 	c.flushLeft = 0
+	c.sendHold = 0
 	c.wet = 0
 }
 
@@ -409,11 +416,17 @@ func (c *fxChain) resetFilters() {
 // flush fades the reverb's output to silence over frames and clears it
 // (Stop all must also stop the tails).
 func (c *fxChain) flush(frames int) {
+	c.sendHold = max(frames, 1) + fxSendHoldFrames
 	if c.rev.idle {
 		return
 	}
 	c.flushLeft, c.flushLen = max(frames, 1), max(frames, 1)
 }
+
+// fxSendHoldFrames: how long past the flush the send stays shut (0.5 s).
+// A scene started straight after Stop all gets its reverb back after this,
+// fading in.
+const fxSendHoldFrames = 25
 
 // level is the chain's overall strength target: on and wet.
 func (c *fxChain) level() float64 {
@@ -501,6 +514,10 @@ func (c *fxChain) step() bool {
 	} else if c.rev.idle {
 		c.wet = 0
 	}
+	if c.sendHold > 0 {
+		sendT = 0
+		c.send = 0 // the output is being faded and cleared anyway
+	}
 	glide(&c.send, sendT, fxA, 1e-5)
 	glide(&c.dry, dryT, fxA, 1e-5)
 	if c.send > 0 || !c.rev.idle {
@@ -520,6 +537,9 @@ func (c *fxChain) step() bool {
 // target and reports it.
 func (c *fxChain) process(buf []float64) bool {
 	if c.transparent && c.level() == 0 && c.rev.idle {
+		if c.sendHold > 0 {
+			c.sendHold-- // keeps real time while bypassed
+		}
 		return true
 	}
 	copy(c.scratch[:], buf)
@@ -607,6 +627,9 @@ func (c *fxChain) process(buf []float64) bool {
 		return false
 	}
 
+	if c.sendHold > 0 {
+		c.sendHold--
+	}
 	if c.flushLeft > 0 {
 		c.flushLeft--
 		if c.flushLeft == 0 {

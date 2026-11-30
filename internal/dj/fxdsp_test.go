@@ -462,6 +462,62 @@ func TestEngineFxTailAndStopAll(t *testing.T) {
 	}
 }
 
+// Stop all while a deck is still playing into a long reverb: the deck's
+// own fade-out must not re-arm the reverb after the flush, so the mixer
+// goes quiet when the stop fade ends.
+func TestEngineStopAllWhilePlayingLeavesNoTail(t *testing.T) {
+	e, out, enc := newTestEngine()
+	a, _ := constItem("a", 0, 0, 0)
+	// Low tones near the high-pass corner: the deck chains' filters ring
+	// on for a few frames after the input stops.
+	a.open = func() (Source, error) { return newTone(55, 30), nil }
+	b, _ := constItem("b", 0, 0, 0)
+	b.open = func() (Source, error) { return newTone(62, 30), nil }
+	if err := e.openOnDeck(0, &a); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.openOnDeck(1, &b); err != nil {
+		t.Fatal(err)
+	}
+	cave := BuiltinFxPresets()[3].Params
+	cave.Reverb.DecayMs = 8000
+	cave.LowPass = FxFilter{Enabled: true, Hz: 5000, Slope: 24}
+	cave.HighPass = FxFilter{Enabled: true, Hz: 50, Slope: 24}
+	for i, tg := range fxTargetNames {
+		_ = e.SetFxPreset(tg, int64(i+1), "Cave", cave)
+	}
+	e.SetCrossfader(0.5)
+	_ = e.PlayDeck(0)
+	_ = e.PlayDeck(1)
+	tone := newTone(500, 2)
+	var pcm []int16
+	for {
+		f, _, done := tone.Next()
+		if done {
+			break
+		}
+		pcm = append(pcm, f...)
+	}
+	for k := 0; k < 100; k++ {
+		if k%7 == 0 {
+			_ = e.TriggerPad(int64(10+k%3), "p", pcm, 1, "")
+		}
+		frames(e, out, 1)
+	}
+	e.Stop(nil)
+	frames(e, out, 16) // 0.25 s fade + margin
+	n := len(enc.frames)
+	frames(e, out, 10)
+	if extra := len(enc.frames) - n; extra != 0 {
+		last := enc.frames[len(enc.frames)-1]
+		peak := 0
+		for _, s := range last {
+			peak = max(peak, int(math.Abs(float64(s))))
+		}
+		t.Fatalf("still sending %d frames after Stop all (peak %d): a re-armed tail", extra, peak)
+	}
+}
+
 // Deck A's effect doesn't touch Deck B or the soundboard.
 func TestEngineFxTargetsAreIndependent(t *testing.T) {
 	e, out, enc := newTestEngine()
