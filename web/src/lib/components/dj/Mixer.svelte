@@ -135,6 +135,8 @@
   .side:disabled { opacity: 0.5; cursor: not-allowed; }
 
   .master { display: flex; align-items: center; gap: 10px; }
+  /* Studio: label above the fader (the column between the decks is narrow). */
+  .mixer:not(.strip) .master { flex-direction: column; align-items: stretch; gap: 2px; }
   .lbl { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
   .master-ctl { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 
@@ -145,7 +147,7 @@
   .toggle.on { border-color: var(--success); color: var(--success); }
   .toggle.on .dot { background: var(--success); box-shadow: 0 0 6px var(--success); }
 
-  /* Narrow column between the decks (Studio, 180px): crossfader across
+  /* Narrow column between the decks (200px or less): crossfader across
      the top with A / readout / B under it, Master over its fader, and the
      buttons stacked. Grid areas via display: contents on the fader row. */
   .mixer:not(.strip) { container: mixer / inline-size; }
