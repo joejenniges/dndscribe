@@ -130,14 +130,16 @@
                 {:else if s.folders.length}{trackCount(s)}
                 {:else}No music folders{/if}
               </span>
-              <span class="scene-flags">
+              <!-- Narrow tiles: the state pill wins over the shuffle/repeat
+                   icons (they're in the editor and on idle tiles). -->
+              {#if !state}<span class="scene-flags">
                 {#if s.shuffle}
                   <svg viewBox="0 0 24 24" role="img" aria-label="Shuffle"><title>Shuffle</title><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5" /></svg>
                 {/if}
                 {#if s.loop}
                   <svg viewBox="0 0 24 24" role="img" aria-label="Repeat"><title>Repeat</title><path d="M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3" /></svg>
                 {/if}
-              </span>
+              </span>{/if}
             </span>
           </button>
           {#if arranging}
@@ -160,20 +162,22 @@
   .scenes-panel { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
   header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .tools { display: flex; gap: 6px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+  /* Compact tiles: space on the DJ page matters more than room for scene
+     images, which still work (the image fills the tile behind the text). */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
   .strip .grid { display: flex; overflow-x: auto; gap: 10px; padding-bottom: 4px; scroll-snap-type: x proximity; }
   .strip .scene-wrap { flex: 1 0 170px; max-width: 260px; scroll-snap-align: start; }
   .scene-wrap { position: relative; }
   .scene {
     --scene-color: var(--text-3);
     position: relative; overflow: hidden;
-    width: 100%; min-height: 116px; padding: 14px 14px 12px; border-radius: var(--radius-lg); text-align: left;
-    display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+    width: 100%; min-height: 62px; padding: 6px 9px 6px; border-radius: var(--radius); text-align: left;
+    display: flex; flex-direction: column; justify-content: space-between; gap: 4px;
     background-color: var(--surface);
     background-image: linear-gradient(135deg, color-mix(in srgb, var(--scene-color) 34%, transparent), color-mix(in srgb, var(--scene-color) 6%, transparent) 75%);
     background-size: cover; background-position: center;
     border: 1px solid color-mix(in srgb, var(--scene-color) 35%, var(--border-strong)); color: var(--text);
-    border-top: 5px solid var(--scene-color);
+    border-top: 4px solid var(--scene-color);
     transition: filter 0.15s, border-color 0.15s, transform 0.08s;
   }
   /* Image tiles: darken toward the bottom so white text stays readable on
@@ -201,15 +205,15 @@
      read as "selected" or "error". The 5px top stripe is the scene's own
      colour on every tile, not a state. */
   .scene:disabled { opacity: 0.6; cursor: not-allowed; }
-  .scene.empty { border: 1px dashed var(--border-strong); color: var(--text-2); min-height: 96px; background-image: none; }
+  .scene.empty { border: 1px dashed var(--border-strong); color: var(--text-2); min-height: 62px; background-image: none; }
   /* Name pinned to the top, count and flags to the bottom, so every tile
      lines up the same whatever its contents. */
-  .scene-name { font-size: 17px; font-weight: 700; line-height: 1.3; padding-right: 34px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .scene-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 18px; }
-  .scene-meta { font-size: 13px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .scene-name { font-size: 14.5px; font-weight: 700; line-height: 1.25; padding-right: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .scene-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 18px; }
+  .scene-meta { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pill {
-    display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px;
-    font-size: 12px; font-weight: 700; color: var(--text); background: var(--surface-sunken); border: 1px solid var(--border-strong);
+    display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px; border-radius: 999px;
+    font-size: 11.5px; font-weight: 700; color: var(--text); background: var(--surface-sunken); border: 1px solid var(--border-strong);
   }
   .pill::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
   .pill.playing, .pill.starting { color: #111; background: var(--success); border-color: var(--success); }
@@ -221,11 +225,11 @@
   }
   .scene-flags { display: flex; gap: 6px; color: var(--text-2); flex-shrink: 0; }
   .scene.active .scene-flags { color: var(--scene-color); }
-  .scene-flags svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .scene-flags svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .scene-wrap.arranging .scene { border-style: dashed; cursor: default; }
-  .scene-wrap.arranging .scene-name { padding-right: 96px; }
-  .arrange { position: absolute; top: 8px; right: 6px; display: flex; gap: 4px; }
-  .arrange .icon-btn { width: 40px; height: 40px; background: var(--surface-raised); border: 1px solid var(--border-strong); border-radius: var(--radius); }
-  .scene-edit { position: absolute; top: 8px; right: 6px; width: 40px; height: 40px; font-size: 20px; color: var(--text-2); }
+  .scene-wrap.arranging .scene-name { padding-right: 68px; }
+  .arrange { position: absolute; top: 4px; right: 2px; display: flex; gap: 4px; }
+  .arrange .icon-btn { width: 30px; height: 30px; background: var(--surface-raised); border: 1px solid var(--border-strong); border-radius: var(--radius); }
+  .scene-edit { position: absolute; top: 4px; right: 2px; width: 30px; height: 30px; font-size: 18px; color: var(--text-2); }
   .scene-wrap:has(.hasimg) .scene-edit { color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); }
 </style>

@@ -611,13 +611,6 @@
   .pane { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
   .pane.right .scenes-box { flex: 0 1 auto; max-height: 44%; overflow-y: auto; padding: 12px 14px; }
   .pane.right .sb-box { flex: 1; min-height: 240px; padding: 12px 14px; overflow: hidden; }
-  /* Short screens (landscape tablets; 860 leaves 1080p and 900-tall laptop
-     windows alone): shorter scene tiles so
-     every scene and at least two rows of pads fit in the right pane. */
-  @media (max-height: 860px) {
-    .pane.right :global(.scene) { min-height: 84px; padding: 10px 12px; gap: 6px; }
-    .pane.right :global(.scenes-panel .grid) { gap: 10px; }
-  }
   /* Scrolls only when the decks, mixer and the queue's minimum don't fit
      (short windows, or the mixer stacked under the decks). */
   .center { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; container-type: inline-size; overflow-y: auto; overscroll-behavior: contain; }
