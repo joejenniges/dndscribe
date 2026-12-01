@@ -145,7 +145,7 @@
   .toggle.on { border-color: var(--success); color: var(--success); }
   .toggle.on .dot { background: var(--success); box-shadow: 0 0 6px var(--success); }
 
-  /* Narrow column between the decks (Studio, ~144px): crossfader across
+  /* Narrow column between the decks (Studio, 180px): crossfader across
      the top with A / readout / B under it, Master over its fader, and the
      buttons stacked. Grid areas via display: contents on the fader row. */
   .mixer:not(.strip) { container: mixer / inline-size; }

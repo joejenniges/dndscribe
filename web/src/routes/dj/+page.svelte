@@ -620,7 +620,7 @@
      queue below takes the spare height). Cards in the row share the tallest
      one's height; their contents sit at the top. */
   .console {
-    display: grid; grid-template-columns: minmax(0, 1fr) 144px minmax(0, 1fr); gap: 12px;
+    display: grid; grid-template-columns: minmax(0, 1fr) 180px minmax(0, 1fr); gap: 12px;
     flex: 0 0 auto; min-height: min-content; align-items: stretch;
   }
   .vgutter {
