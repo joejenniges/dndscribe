@@ -61,7 +61,7 @@
     picked = [...(scene?.folders ?? [])];
     color = scene?.color || SCENE_COLORS[0];
     volume = Math.round((scene?.volume ?? 1) * 100);
-    shuffle = scene?.shuffle ?? false;
+    shuffle = scene?.shuffle ?? true; // new scenes start shuffled
     loop = scene?.loop ?? true;
     fade = scene?.fadeSeconds == null ? 'default' : String(scene.fadeSeconds);
     image = scene?.image ?? null;
