@@ -134,7 +134,10 @@
   }
   .sync svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
   .sync:hover:not(:disabled) { background: var(--surface-raised); color: var(--text); }
-  .sync.on { background: var(--primary-soft); color: var(--text); border-color: var(--primary-line); }
+  /* Synced: solid green so the state reads at a glance. */
+  .sync.on, .sync.on:hover:not(:disabled) {
+    background: var(--success, #3ecf8e); border-color: var(--success, #3ecf8e); color: #0b1a12;
+  }
   .sync:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
   .sync:disabled { opacity: 0.5; }
   .sync.icon { width: 30px; padding: 0; justify-content: center; margin-right: -2px; }
