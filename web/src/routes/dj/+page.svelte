@@ -613,14 +613,14 @@
   .pane.right .sb-box { flex: 1; min-height: 240px; padding: 12px 14px; overflow: hidden; }
   /* Scrolls only when the decks, mixer and the queue's minimum don't fit
      (short windows, or the mixer stacked under the decks). */
-  .center { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; container-type: inline-size; overflow-y: auto; overscroll-behavior: contain; }
+  .center { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; container: center / inline-size; overflow-y: auto; overscroll-behavior: contain; }
   .waves { flex-shrink: 0; min-width: 0; }
   .perf-lanes { flex-shrink: 0; min-width: 0; margin-bottom: 10px; }
   /* Decks and mixer: content height, never stretched by a tall window (the
      queue below takes the spare height). Cards in the row share the tallest
      one's height; their contents sit at the top. */
   .console {
-    display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 0.8fr) minmax(0, 1fr); gap: 12px;
+    display: grid; grid-template-columns: minmax(0, 1fr) 144px minmax(0, 1fr); gap: 12px;
     flex: 0 0 auto; min-height: min-content; align-items: stretch;
   }
   .vgutter {
@@ -641,7 +641,9 @@
   .qwrap.collapsed { flex: 0 0 auto; min-height: 0; }
   .qwrap.short:not(.collapsed) { min-height: 100px; }
   .qwrap :global(.qp) { flex: 1; }
-  @container (max-width: 820px) {
+  /* Named: the mixer is a container too (its narrow layout), and an
+     unnamed query inside it would measure the mixer, not this column. */
+  @container center (max-width: 820px) {
     .console { grid-template-columns: 1fr 1fr; }
     .console > :global(.mixer) { grid-column: 1 / -1; order: 3; }
     /* Under the decks the mixer runs across as a short strip (crossfader,

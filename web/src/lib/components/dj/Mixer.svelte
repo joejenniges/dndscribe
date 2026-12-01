@@ -145,6 +145,25 @@
   .toggle.on { border-color: var(--success); color: var(--success); }
   .toggle.on .dot { background: var(--success); box-shadow: 0 0 6px var(--success); }
 
+  /* Narrow column between the decks (Studio, ~144px): crossfader across
+     the top with A / readout / B under it, Master over its fader, and the
+     buttons stacked. Grid areas via display: contents on the fader row. */
+  .mixer:not(.strip) { container: mixer / inline-size; }
+  @container mixer (max-width: 200px) {
+    .mixer:not(.strip) { padding: 10px; gap: 8px; }
+    .xf { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px; }
+    .xf-row { display: contents; }
+    .xf-row :global(.fader) { grid-column: 1 / -1; grid-row: 1; }
+    .xf-row .side-0 { grid-column: 1; grid-row: 2; }
+    .xf-row .side-1 { grid-column: 3; grid-row: 2; }
+    .xf-read { grid-column: 2; grid-row: 2; margin: 0; font-size: 11px; line-height: 1.2; }
+    .glide { white-space: normal; font-size: 11px; }
+    .side { width: 30px; height: 30px; font-size: 13px; }
+    .master { flex-direction: column; align-items: stretch; gap: 2px; }
+    .actions { flex-direction: column; gap: 6px; }
+    .actions .btn { flex: 0 0 auto; min-height: 34px; }
+  }
+
   /* Performance: one row. Crossfader | master | buttons. */
   .strip { flex-direction: row; align-items: center; gap: 18px; flex-wrap: wrap; padding: 8px 14px; }
   .strip .xf { flex: 3 1 300px; }
