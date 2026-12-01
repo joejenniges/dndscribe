@@ -86,6 +86,9 @@ type Engine struct {
 
 	// Effects chains per target (fx.go): deckA, deckB, music, sfx.
 	fx [fxTargetCount]*fxChain
+	// fxLink: deck sync. Every change to Deck A's or Deck B's effects
+	// applies to both (fx_control.go).
+	fxLink bool
 
 	// Hotcue and goto definitions per track id (cues.go).
 	cues      map[int64]*db.DJTrackCues

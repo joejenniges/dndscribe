@@ -155,21 +155,71 @@ func (e *Engine) resetFxLocked() {
 	}
 }
 
+// fxChange applies f to a target. With deck sync on, a change to either
+// deck is applied to both, the same way, so they stay identical.
 func (e *Engine) fxChange(target string, f func(c *fxChain) error) error {
 	i, err := fxTargetIndex(target)
 	if err != nil {
 		return err
 	}
 	e.mu.Lock()
-	c := e.fx[i]
-	if err := f(c); err != nil {
-		e.mu.Unlock()
-		return err
+	idx := []int{i}
+	if e.fxLink && (i == fxDeckA || i == fxDeckB) {
+		idx = []int{fxDeckA, fxDeckB}
 	}
-	c.err = ""
+	for _, j := range idx {
+		if err := f(e.fx[j]); err != nil {
+			e.mu.Unlock()
+			return err
+		}
+		e.fx[j].err = ""
+	}
 	e.mu.Unlock()
 	e.notify()
 	return nil
+}
+
+// SetFxLink turns deck sync on or off. Turning it on makes Deck B match
+// Deck A: B's params glide to A's, and its on/off and Wet fade to A's
+// over the crossfade time, like a switch, rather than jumping.
+func (e *Engine) SetFxLink(on bool) {
+	e.mu.Lock()
+	was := e.fxLink
+	e.fxLink = on
+	if on && !was {
+		e.matchFxLocked(e.fx[fxDeckB], e.fx[fxDeckA])
+	}
+	e.mu.Unlock()
+	e.notify()
+}
+
+// FxLinked reports whether deck sync is on.
+func (e *Engine) FxLinked() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.fxLink
+}
+
+// matchFxLocked makes dst take src's preset, params, switch and Wet.
+func (e *Engine) matchFxLocked(dst, src *fxChain) {
+	if src.presetID != nil {
+		id := *src.presetID
+		dst.presetID = &id
+	} else {
+		dst.presetID = nil
+	}
+	dst.presetName, dst.preset, dst.p = src.presetName, src.preset, src.p
+	dst.userWet = src.userWet
+	dst.want = src.want
+	to := 0.0
+	if src.want {
+		to = src.userWet
+		if !dst.on {
+			dst.on, dst.amount = true, 0
+		}
+	}
+	e.fadeToLocked(dst, to)
+	dst.err = ""
 }
 
 // SetFxPreset loads a preset onto a target. A target that was off is

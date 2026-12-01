@@ -298,6 +298,8 @@ export interface DjState {
   sfxGain: number;
   /** Effects per target: deckA, deckB, music, sfx (in that order). */
   fx: FxTargetState[];
+  /** Deck FX sync: a change to either deck's effects applies to both. */
+  fxLink: boolean;
 
   // Single-transport view for older UI.
   playing: boolean;

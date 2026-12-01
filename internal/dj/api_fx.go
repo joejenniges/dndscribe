@@ -29,7 +29,7 @@ import (
 // WS: fx.preset {target, presetId}, fx.enable {target, on},
 // fx.wet {target, value}, fx.param {target, set: {path: value}},
 // fx.reset {target}, fx.all {on} (both decks and the soundboard at once,
-// no target).
+// no target), fx.link {on} (deck sync, no target).
 
 func (h *Handler) registerFx() {
 	m := h.mux
@@ -209,6 +209,21 @@ func (h *Handler) runFx(ctx context.Context, c wsCommand) error {
 		h.saveFxSoon()
 		return nil
 	}
+	if c.Cmd == "fx.link" {
+		if a.On == nil {
+			return errors.New("fx.link needs on")
+		}
+		e.SetFxLink(*a.On)
+		h.saveFxSoon()
+		go func(on bool) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := db.SetSetting(ctx, db.SettingDJFxLink, on); err != nil {
+				log.Printf("DJ: save FX sync: %v", err)
+			}
+		}(*a.On)
+		return nil
+	}
 	if a.Target == "" {
 		return fmt.Errorf("%s needs a target", c.Cmd)
 	}
@@ -340,5 +355,14 @@ func (h *Handler) LoadFx(ctx context.Context) error {
 		as = append(as, a)
 	}
 	h.engine.RestoreFx(as)
+	// The decks were saved identical while synced, so restoring the flag
+	// after the targets changes nothing audible.
+	link := false
+	if _, err := db.GetSetting(ctx, db.SettingDJFxLink, &link); err != nil {
+		log.Printf("DJ: read FX sync: %v", err)
+	}
+	if link {
+		h.engine.SetFxLink(true)
+	}
 	return nil
 }

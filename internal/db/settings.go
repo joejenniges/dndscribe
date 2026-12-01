@@ -16,6 +16,7 @@ import (
 const (
 	SettingDJFadeSeconds = "dj.fade_seconds"
 	SettingDJTestChannel = "dj.test_channel"
+	SettingDJFxLink      = "dj.fx_link"
 )
 
 func migrateSettings(ctx context.Context) error {

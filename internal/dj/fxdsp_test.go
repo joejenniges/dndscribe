@@ -618,6 +618,56 @@ func TestEngineFxToggleFadesOverCrossfadeTime(t *testing.T) {
 	}
 }
 
+// Deck sync: linking makes Deck B take Deck A's setup (fading, not
+// jumping); after that a change on either deck applies to both.
+func TestEngineFxLink(t *testing.T) {
+	e, out, _ := newTestEngine() // fadeSeconds 1 = 50 frames
+	muffled := DefaultFxParams()
+	muffled.LowPass = FxFilter{Enabled: true, Hz: 400, Slope: 24}
+	bright := DefaultFxParams()
+	bright.HighPass = FxFilter{Enabled: true, Hz: 300, Slope: 12}
+	_ = e.SetFxPreset("deckA", 1, "Muffled", muffled)
+	_ = e.SetFxWet("deckA", 0.6)
+	_ = e.SetFxPreset("deckB", 2, "Bright", bright)
+	_ = e.SetFxWet("deckB", 0.9)
+	_ = e.SetFxPreset("sfx", 2, "Bright", bright)
+	frames(e, out, 5)
+
+	e.SetFxLink(true)
+	st := e.State()
+	a, b := st.Fx[fxDeckA], st.Fx[fxDeckB]
+	if !st.FxLink || b.PresetID == nil || *b.PresetID != 1 || b.Params != a.Params || b.Wet != 0.6 || !b.Enabled {
+		t.Fatalf("link: B should take A's setup: A %+v B %+v", a, b)
+	}
+	if b.Fade == nil || b.Fade.From != 0.9 || b.Fade.To != 0.6 {
+		t.Fatalf("link: B's strength should fade 0.9 -> 0.6: %+v", b.Fade)
+	}
+	frames(e, out, 60)
+
+	// Changes on either deck now apply to both.
+	_ = e.SetFxWet("deckB", 0.3)
+	_ = e.SetFxParams("deckA", map[string]json.RawMessage{"lowPass.hz": json.RawMessage("800")})
+	_ = e.SetFxEnabled("deckB", false)
+	st = e.State()
+	a, b = st.Fx[fxDeckA], st.Fx[fxDeckB]
+	if a.Wet != 0.3 || b.Wet != 0.3 || a.Params != b.Params || a.Params.LowPass.Hz != 800 || a.Enabled || b.Enabled {
+		t.Fatalf("linked changes should mirror: A %+v B %+v", a, b)
+	}
+	if a.Fade == nil || b.Fade == nil {
+		t.Fatal("linked off should fade both")
+	}
+	if st.Fx[fxSfx].PresetID == nil || *st.Fx[fxSfx].PresetID != 2 {
+		t.Fatal("sync must not touch the soundboard")
+	}
+
+	// Unlinked: independent again.
+	e.SetFxLink(false)
+	_ = e.SetFxWet("deckA", 0.5)
+	if st := e.State(); st.FxLink || st.Fx[fxDeckB].Wet != 0.3 {
+		t.Fatalf("unlinked: B should keep 0.3, got %v", st.Fx[fxDeckB].Wet)
+	}
+}
+
 // Deck A's effect doesn't touch Deck B or the soundboard.
 func TestEngineFxTargetsAreIndependent(t *testing.T) {
 	e, out, enc := newTestEngine()

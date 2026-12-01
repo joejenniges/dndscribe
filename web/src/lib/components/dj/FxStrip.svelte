@@ -6,6 +6,10 @@
   // All on / All off flip the switches of both decks and the soundboard
   // (not the music bus); each fades like its own switch.
   //
+  // Sync links the two decks' effects: turning it on makes Deck B match
+  // Deck A, then any change on either deck (preset, settings, Wet, on/off)
+  // applies to both. The mirroring is done by the server.
+  //
   // chips: Performance mode (tablet). Presets are big tap targets and "Edit"
   // opens the rack in a dialog.
   import type { DjState, FxPreset, FxTarget } from '$lib/types';
@@ -43,9 +47,17 @@
     if (onopenrack) onopenrack(t ?? rackTarget);
     else rackOpen = t ? true : !rackOpen;
   }
+  const linked = $derived(!!st?.fxLink);
   async function setAll(on: boolean) {
     try {
       await djCmd('fx.all', { on });
+    } catch (e) {
+      addToast((e as Error).message, 'error');
+    }
+  }
+  async function setLink(on: boolean) {
+    try {
+      await djCmd('fx.link', { on });
     } catch (e) {
       addToast((e as Error).message, 'error');
     }
@@ -61,6 +73,7 @@
       <button class:on={allOff} disabled={!live || !st} onclick={() => setAll(false)} aria-pressed={allOff}
         title="Switch off the effects on both decks and the soundboard, each fading out over the crossfade time ({fade})">Off</button>
     </div>
+    {#if chips}{@render syncBtn(true)}{/if}
     {#if !chips}
       <button class="btn btn-sm rack-btn" class:active={rackOpen} aria-expanded={rackOpen} onclick={() => openRack()}
         title="Open the FX rack: EQ, filters, reverb, presets, and the music and SFX buses">
@@ -70,10 +83,23 @@
       </button>
     {/if}
   </div>
-  {#each ['deckA', 'deckB'] as const as t (t)}
-    <FxSlot {st} {live} {presets} target={t} {chips} onedit={openRack} />
-  {/each}
+  <FxSlot {st} {live} {presets} target="deckA" {chips} onedit={openRack} />
+  <!-- Studio: the sync toggle sits between the decks it links (icon only,
+       to keep the Wet faders usable at 1920). -->
+  {#if !chips}{@render syncBtn(false)}{/if}
+  <FxSlot {st} {live} {presets} target="deckB" {chips} onedit={openRack} />
 </div>
+
+{#snippet syncBtn(text: boolean)}
+  <button class="sync" class:on={linked} class:icon={!text} aria-pressed={linked} disabled={!live || !st} onclick={() => setLink(!linked)}
+    aria-label="Sync deck A and B effects"
+    title={linked
+      ? 'Deck FX synced: any change on either deck applies to both. Click to unsync.'
+      : 'Sync deck FX: Deck B takes Deck A\'s effect, then any change on either deck (preset, settings, Wet, on/off) applies to both.'}>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1" /><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" /></svg>
+    {#if text}Sync{/if}
+  </button>
+{/snippet}
 
 <style>
   .fxs {
@@ -101,7 +127,19 @@
   .all button.on { background: var(--primary-soft); color: var(--text); box-shadow: inset 0 0 0 1px var(--primary-line); }
   .all button:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
   .all button:disabled { opacity: 0.5; }
-  .rack-btn { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; position: relative; }
+  .sync {
+    display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 0 9px; flex-shrink: 0;
+    border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--surface-sunken);
+    color: var(--text-2); font-size: 12.5px; font-weight: 700; white-space: nowrap;
+  }
+  .sync svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+  .sync:hover:not(:disabled) { background: var(--surface-raised); color: var(--text); }
+  .sync.on { background: var(--primary-soft); color: var(--text); border-color: var(--primary-line); }
+  .sync:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+  .sync:disabled { opacity: 0.5; }
+  .sync.icon { width: 30px; padding: 0; justify-content: center; margin-right: -2px; }
+  /* Between the slots: the next slot's divider is replaced by this button. */
+  .fxs:not(.chips) > .sync + :global(.slot) { border-left: 0; padding-left: 0; }  .rack-btn { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; position: relative; }
   .rack-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
   .bus-on { width: 6px; height: 6px; border-radius: 50%; background: var(--success, #3ecf8e); }
 
@@ -116,5 +154,6 @@
   .chips { flex-direction: column; align-items: stretch; gap: 8px; padding: 8px 10px; }
   .chips .lead { justify-content: flex-start; }
   .chips .all button { min-height: 40px; padding: 0 16px; font-size: 14px; }
+  .chips .sync { min-height: 46px; padding: 0 16px; font-size: 14px; }
   .chips > :global(.slot) { border-left: 0; padding-left: 0; }
 </style>
